@@ -7,6 +7,8 @@ analyzer:
     - build/**
     - lib/**.g.dart
     - lib/**.freezed.dart
+    - android/**
+    - ios/**
   errors:
     # A missing `required` argument or a wrong return type must never slip through.
     missing_required_param: error
