@@ -273,6 +273,83 @@ class MockRfqBackend {
     throw ApiException(status: 404, code: 'not_found', message: 'Offer $offerId not found');
   }
 
+  /// Buyer counter-offers an active seller offer. Mirrors the server rules:
+  /// 404 unknown offer, 403 not the request buyer, 409 offer not active or a
+  /// counter offer (a counter cannot be countered). The original offer is
+  /// rejected and the new active counter inherits the supplier identity.
+  Offer counterOffer(
+    String offerId,
+    OfferDraft d, {
+    String userId = kMockUserId,
+  }) {
+    final offer = findOffer(offerId);
+    if (offer == null) {
+      throw ApiException(status: 404, code: 'not_found', message: 'Offer $offerId not found');
+    }
+    final idx = requests.indexWhere((r) => r.id == offer.requestId);
+    if (idx < 0) {
+      throw ApiException(status: 404, code: 'not_found', message: 'Request not found');
+    }
+    final req = requests[idx];
+    if (req.buyerId != userId) {
+      throw ApiException(status: 403, code: 'forbidden', message: 'Only the buyer can counter');
+    }
+    if (offer.parentOfferId != null) {
+      throw ApiException(
+        status: 409,
+        code: 'counter_not_supported',
+        message: 'A counter offer cannot be countered',
+      );
+    }
+    if (offer.status != OfferStatus.active) {
+      throw ApiException(
+        status: 409,
+        code: 'invalid_offer_transition',
+        message: 'Offer not active',
+      );
+    }
+    _seq++;
+    final counter = Offer(
+      id: 'off_$_seq',
+      requestId: offer.requestId,
+      supplierId: offer.supplierId,
+      supplierName: offer.supplierName,
+      supplierLocation: offer.supplierLocation,
+      trustScore: offer.trustScore,
+      trustBand: offer.trustBand,
+      unitPrice: d.price,
+      moq: d.moq,
+      leadTimeDays: d.leadTimeDays,
+      incoterm: d.incoterm,
+      validUntil: d.validUntil,
+      note: d.note,
+      parentOfferId: offer.id,
+      createdAt: DateTime.now().toUtc(),
+    );
+    final list = offers[offer.requestId]!;
+    final parentIdx = list.indexWhere((o) => o.id == offerId);
+    list[parentIdx] = list[parentIdx].copyWith(status: OfferStatus.rejected);
+    list.add(counter);
+    requests[idx] = req.copyWith(offerCount: req.offerCount + 1);
+    return counter;
+  }
+
+  /// Reject an active offer: the buyer rejects a seller offer, the supplier
+  /// rejects the buyer's counter offer. 404 unknown offer, 409 when not active.
+  Offer rejectOffer(String offerId) {
+    for (final list in offers.values) {
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].id != offerId) continue;
+        if (list[i].status != OfferStatus.active) {
+          throw ApiException(status: 409, code: 'conflict', message: 'Offer not active');
+        }
+        list[i] = list[i].copyWith(status: OfferStatus.rejected);
+        return list[i];
+      }
+    }
+    throw ApiException(status: 404, code: 'not_found', message: 'Offer $offerId not found');
+  }
+
   Deal accept(String offerId) {
     final offer = findOffer(offerId);
     if (offer == null) {

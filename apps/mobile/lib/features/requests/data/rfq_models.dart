@@ -294,6 +294,7 @@ class Offer {
     this.validUntil,
     this.note = '',
     this.status = OfferStatus.active,
+    this.parentOfferId,
   });
 
   final String id;
@@ -312,7 +313,15 @@ class Offer {
   final OfferStatus status;
   final DateTime createdAt;
 
-  Offer copyWith({OfferStatus? status}) => Offer(
+  /// Set on a buyer counter offer: the seller offer it answers. The server
+  /// inherits the supplier identity on counters, so [supplierId] stays the
+  /// supplier's id.
+  final String? parentOfferId;
+
+  /// True for a buyer counter offer (a seller's response is a plain offer).
+  bool get isCounter => parentOfferId != null;
+
+  Offer copyWith({OfferStatus? status, String? parentOfferId}) => Offer(
         id: id,
         requestId: requestId,
         supplierId: supplierId,
@@ -328,6 +337,7 @@ class Offer {
         note: note,
         status: status ?? this.status,
         createdAt: createdAt,
+        parentOfferId: parentOfferId ?? this.parentOfferId,
       );
 
   factory Offer.fromJson(Map<String, dynamic> j) {
@@ -336,6 +346,7 @@ class Offer {
         : <String, dynamic>{};
     final loc = j['supplier_location'] ?? sup['location'];
     final inc = j['incoterm'] as String?;
+    final parent = j['parent_offer_id'];
     return Offer(
       id: j['id'].toString(),
       requestId: (j['request_id'] ?? '').toString(),
@@ -356,6 +367,7 @@ class Offer {
       validUntil: _date(j['valid_until']),
       note: ((j['notes'] ?? j['note']) as String?) ?? '',
       status: offerStatusFromJson(j['status'] as String?),
+      parentOfferId: parent is String && parent.isNotEmpty ? parent : null,
       createdAt: _date(j['created_at']) ?? DateTime.now().toUtc(),
     );
   }
@@ -377,32 +389,79 @@ class Offer {
         if (validUntil != null) 'valid_until': _iso(validUntil!),
         'notes': note,
         'status': status.json,
+        if (parentOfferId != null) 'parent_offer_id': parentOfferId,
         'created_at': _iso(createdAt),
       };
 }
 
-/// Body of POST /v1/requests/{id}/offers (OfferCreate). The price is a
-/// decimal string; optional fields are omitted when null / empty.
+/// Body of POST /v1/requests/{id}/offers (OfferCreate) and, for the counter
+/// fields, of POST /v1/offers/{id}/counter (CounterOfferCreate). The price is
+/// a decimal string; optional fields are omitted when null / empty.
+///
+/// [parentOfferId] is never serialized: the counter endpoint carries it in the
+/// URL path. It exists so the UI/mock can build a counter from an offer draft.
 class OfferDraft {
   const OfferDraft({
     required this.price,
     required this.supplierName,
     this.moq,
     this.leadTimeDays,
+    this.incoterm,
+    this.validUntil,
+    this.parentOfferId,
     this.note = '',
   });
+
+  /// A counter offer for [parent]: the buyer only supplies money/terms.
+  factory OfferDraft.counter(
+    Offer parent, {
+    required Money price,
+    int? moq,
+    int? leadTimeDays,
+    Incoterm? incoterm,
+    DateTime? validUntil,
+    String note = '',
+  }) =>
+      OfferDraft(
+        price: price,
+        supplierName: parent.supplierName,
+        moq: moq,
+        leadTimeDays: leadTimeDays,
+        incoterm: incoterm,
+        validUntil: validUntil,
+        parentOfferId: parent.id,
+        note: note,
+      );
 
   final Money price;
   final String supplierName;
   final int? moq;
   final int? leadTimeDays;
+  final Incoterm? incoterm;
+  final DateTime? validUntil;
   final String note;
+
+  /// The seller offer this draft counters (counter endpoint only; not sent).
+  final String? parentOfferId;
 
   Map<String, dynamic> toJson() => {
         'price': price.toJson(),
         'supplier_name': supplierName,
         if (moq != null) 'moq': moq,
         if (leadTimeDays != null) 'lead_time_days': leadTimeDays,
+        if (incoterm != null) 'incoterm': incoterm!.json,
+        if (validUntil != null) 'valid_until': _iso(validUntil!),
+        if (note.isNotEmpty) 'notes': note,
+      };
+
+  /// Body of POST /v1/offers/{id}/counter (CounterOfferCreate): no supplier
+  /// identity (inherited from the parent) and no parent_offer_id (path).
+  Map<String, dynamic> toCounterJson() => {
+        'price': price.toJson(),
+        if (moq != null) 'moq': moq,
+        if (leadTimeDays != null) 'lead_time_days': leadTimeDays,
+        if (incoterm != null) 'incoterm': incoterm!.json,
+        if (validUntil != null) 'valid_until': _iso(validUntil!),
         if (note.isNotEmpty) 'notes': note,
       };
 }

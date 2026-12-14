@@ -88,6 +88,8 @@ class OfferRow(Base):
     incoterm: Mapped[str | None] = mapped_column(String(3), nullable=True)
     valid_until: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # A buyer counter offer points at the seller offer it answers; the supplier identity is inherited.
+    parent_offer_id: Mapped[str | None] = mapped_column(ForeignKey("offers.id"), nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(12), index=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime())
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime())

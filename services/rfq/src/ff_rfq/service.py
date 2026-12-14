@@ -22,7 +22,7 @@ from ff_rfq.domain.commission import DEFAULT_USD_RATES, compute_commission, quan
 from ff_rfq.domain.enums import DealStatus, ListingKind, OfferStatus, RequestStatus
 from ff_rfq.domain.errors import Conflict, Forbidden, InvalidTransition, NotFound, ValidationFailed
 from ff_rfq.domain.state import offer_transition, request_transition
-from ff_rfq.schemas import OfferCreate, RequestCreate
+from ff_rfq.schemas import CounterOfferCreate, OfferCreate, RequestCreate
 
 SWEEP_MAX_AGE = timedelta(seconds=30)
 MAX_ACTIVE_OFFERS_PER_SUPPLIER = 5  # per request
@@ -70,6 +70,7 @@ def offer_dict(o: OfferRow, target_currency: str | None = None) -> dict[str, Any
         "supplier_verified": o.supplier_ref is not None,
         "price": _money(o.price_amount, o.price_currency), "moq": o.moq, "lead_time_days": o.lead_time_days,
         "incoterm": o.incoterm, "valid_until": _iso(o.valid_until), "notes": o.notes, "status": o.status,
+        "parent_offer_id": o.parent_offer_id,
         "created_at": _iso(o.created_at), "updated_at": _iso(o.updated_at),
     }
 
@@ -367,7 +368,8 @@ class RfqService:
             if r.owner_id == user:
                 raise Forbidden("You cannot offer on your own request")
             mine, total = (await s.execute(select(
-                func.count().filter(OfferRow.supplier_user_id == user, OfferRow.status == OfferStatus.ACTIVE.value),
+                func.count().filter(OfferRow.supplier_user_id == user, OfferRow.status == OfferStatus.ACTIVE.value,
+                                    OfferRow.parent_offer_id.is_(None)),
                 func.count()).where(OfferRow.request_id == r.id))).one()
             if mine >= MAX_ACTIVE_OFFERS_PER_SUPPLIER or total >= MAX_OFFERS_PER_REQUEST:
                 raise Conflict("Too many offers on this request", code="offer_limit_reached",
@@ -402,6 +404,52 @@ class RfqService:
                 OfferRow.created_at.desc(), OfferRow.id).offset((p - 1) * size).limit(size))).scalars().all()
             return page([offer_dict(o, r.target_currency) for o in rows], total, p, size)
 
+    async def counter_offer(self, user: str, offer_id: str, body: CounterOfferCreate) -> dict[str, Any]:
+        """Buyer counter-offers an active seller offer.
+
+        Creates a new ACTIVE offer on the same request (supplier identity inherited from the parent, so the
+        supplier keeps seeing it) and declines the parent with the ``counter`` transition. 403 unless the caller
+        is the request buyer; 409 unless the parent is an active seller offer (a counter cannot be countered;
+        a request that is no longer live cannot be countered)."""
+        now = self.clock()
+        self._check_currency(body.price.currency)
+        if body.valid_until is not None:
+            due = body.valid_until if body.valid_until.tzinfo else body.valid_until.replace(tzinfo=UTC)
+            if due <= now:
+                raise ValidationFailed("valid_until must be in the future", code="invalid_valid_until")
+        async with self._sessions() as s, s.begin():
+            await self._sweep(s, now)
+            parent = await self._offer(s, offer_id)
+            r = await self._request(s, parent.request_id, lock=True)
+            await s.refresh(parent)  # re-read after the request lock: a concurrent action may have won
+            if r.owner_id != user:
+                raise Forbidden("Only the buyer can counter offers")
+            if parent.parent_offer_id is not None:
+                raise Conflict("A counter offer cannot be countered", code="counter_not_supported")
+            # The sweep is throttled and may not see rows written by other processes: check expiry explicitly.
+            if parent.status == OfferStatus.ACTIVE.value:
+                for due, entity in ((parent.valid_until, "offer"), (r.deadline, "request")):
+                    if due is not None and (due if due.tzinfo else due.replace(tzinfo=UTC)) <= now:
+                        raise InvalidTransition(entity, "expired", "counter",
+                                                entity_id=parent.id if entity == "offer" else r.id)
+            # Validate both machines before mutating anything.
+            new_request = request_transition(RequestStatus(r.status), "counter", r.id)
+            new_parent = offer_transition(OfferStatus(parent.status), "counter", parent.id)
+            counter = OfferRow(
+                id=_id("off"), request_id=r.id, supplier_user_id=parent.supplier_user_id,
+                supplier_ref=parent.supplier_ref, supplier_name=parent.supplier_name,
+                price_amount=format(body.price.amount, "f"), price_currency=body.price.currency,
+                moq=body.moq, lead_time_days=body.lead_time_days,
+                incoterm=body.incoterm.value if body.incoterm else None, valid_until=body.valid_until,
+                notes=body.notes, parent_offer_id=parent.id,
+                status=OfferStatus.ACTIVE.value, created_at=now, updated_at=now)
+            s.add(counter)
+            parent.status, parent.updated_at = new_parent.value, now
+            r.status, r.updated_at = new_request.value, now
+            if counter.valid_until is not None:
+                self._dirty = True
+            return offer_dict(counter, r.target_currency)
+
     async def _offer_action(self, user: str, offer_id: str, action: str) -> dict[str, Any]:
         now = self.clock()
         async with self._sessions() as s, s.begin():
@@ -409,10 +457,15 @@ class RfqService:
             o = await self._offer(s, offer_id)
             r = await self._request(s, o.request_id, lock=True)
             await s.refresh(o)
-            if action == "withdraw" and o.supplier_user_id != user:
-                raise Forbidden("Only the offering supplier can withdraw this offer")
-            if action == "reject" and r.owner_id != user:
-                raise Forbidden("Only the buyer can reject offers")
+            # A counter offer is a buyer-created row that still belongs to the supplier (supplier_user_id), so the
+            # allowed actor flips: the buyer withdraws it, the supplier accepts/rejects it.
+            is_counter = o.parent_offer_id is not None
+            if action == "withdraw" and (r.owner_id if is_counter else o.supplier_user_id) != user:
+                raise Forbidden("Only the buyer can withdraw this counter offer" if is_counter
+                                else "Only the offering supplier can withdraw this offer")
+            if action == "reject" and (o.supplier_user_id if is_counter else r.owner_id) != user:
+                raise Forbidden("Only the supplier can reject this counter offer" if is_counter
+                                else "Only the buyer can reject offers")
             o.status = offer_transition(OfferStatus(o.status), action, o.id).value
             o.updated_at = now
             await s.flush()
@@ -440,8 +493,10 @@ class RfqService:
             o = await self._offer(s, offer_id)
             r = await self._request(s, o.request_id, lock=True)
             await s.refresh(o)  # re-read after the request lock: a concurrent accept/withdraw may have won
-            if r.owner_id != user:
-                raise Forbidden("Only the buyer can accept offers")
+            # The buyer accepts a seller offer; the supplier accepts a counter offer (the buyer created it).
+            if (o.supplier_user_id if o.parent_offer_id is not None else r.owner_id) != user:
+                raise Forbidden("Only the supplier can accept this counter offer" if o.parent_offer_id is not None
+                                else "Only the buyer can accept offers")
             # The sweep is throttled and may not see rows written by other processes: check expiry explicitly.
             if o.status == OfferStatus.ACTIVE.value:
                 for due, entity in ((o.valid_until, "offer"), (r.deadline, "request")):

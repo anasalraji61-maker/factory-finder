@@ -125,6 +125,58 @@ class _SellerOfferScreenState extends ConsumerState<SellerOfferScreen> {
     }
   }
 
+  /// The seller accepts the buyer's counter offer (creates the deal).
+  Future<void> _acceptCounter(Offer offer) async {
+    if (!_signedIn()) return;
+    setState(() => _busy = true);
+    try {
+      await ref.read(rfqRepositoryProvider).accept(offer);
+      ref.invalidate(myOffersProvider(widget.requestId));
+      ref.invalidate(rfqDetailProvider(widget.requestId));
+      ref.invalidate(rfqListProvider);
+      if (mounted) _toast(context.tr('req.counter.accepted'));
+    } catch (e) {
+      if (mounted) _toast(localizedError(context, e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// The seller rejects the buyer's counter offer (the request reopens).
+  Future<void> _rejectCounter(Offer offer) async {
+    if (!_signedIn()) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        content: Text(ctx.tr('req.counter.reject_confirm')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(ctx.tr('common.cancel')),
+          ),
+          FilledButton(
+            key: const ValueKey<String>('counter-reject-confirm'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(ctx.tr('req.counter.reject')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await ref.read(rfqRepositoryProvider).rejectOffer(offer);
+      ref.invalidate(myOffersProvider(widget.requestId));
+      ref.invalidate(rfqDetailProvider(widget.requestId));
+      ref.invalidate(rfqListProvider);
+      if (mounted) _toast(context.tr('req.counter.rejected'));
+    } catch (e) {
+      if (mounted) _toast(localizedError(context, e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Widget _label(String key) => Padding(
         padding: const EdgeInsets.only(top: AppSpacing.lg, bottom: AppSpacing.sm),
         child: Text(
@@ -174,7 +226,15 @@ class _SellerOfferScreenState extends ConsumerState<SellerOfferScreen> {
     RfqRequest r,
     List<Offer> offers,
   ) {
-    final hasActive = offers.any((o) => o.status == OfferStatus.active);
+    final counteredIds = <String>{
+      for (final o in offers)
+        if (o.parentOfferId != null) o.parentOfferId!,
+    };
+    final awaitingMyReply =
+        offers.any((o) => o.status == OfferStatus.active && o.isCounter);
+    final hasActiveOwn =
+        offers.any((o) => o.status == OfferStatus.active && !o.isCounter);
+    final hasActive = awaitingMyReply || hasActiveOwn;
     return [
       if (offers.isEmpty)
         Text(
@@ -185,13 +245,21 @@ class _SellerOfferScreenState extends ConsumerState<SellerOfferScreen> {
         _MyOfferCard(
           offer: o,
           busy: _busy,
+          countered: counteredIds.contains(o.id),
           onWithdraw: () => _withdraw(o),
+          onAcceptCounter: () => _acceptCounter(o),
+          onRejectCounter: () => _rejectCounter(o),
         ),
         const SizedBox(height: AppSpacing.md),
       ],
       if (!r.isLive)
         Text(
           context.tr('req.seller.closed_note'),
+          style: const TextStyle(color: AppColors.textSecondary),
+        )
+      else if (awaitingMyReply)
+        Text(
+          context.tr('req.counter.respond_note'),
           style: const TextStyle(color: AppColors.textSecondary),
         )
       else if (hasActive)
@@ -295,16 +363,28 @@ class _MyOfferCard extends StatelessWidget {
     required this.offer,
     required this.busy,
     required this.onWithdraw,
+    this.countered = false,
+    this.onAcceptCounter,
+    this.onRejectCounter,
   });
 
   final Offer offer;
   final bool busy;
   final VoidCallback onWithdraw;
 
+  /// This seller offer was declined by the buyer's counter offer.
+  final bool countered;
+  final VoidCallback? onAcceptCounter;
+  final VoidCallback? onRejectCounter;
+
   @override
   Widget build(BuildContext context) {
     final o = offer;
-    final active = o.status == OfferStatus.active;
+    final active = o.status == OfferStatus.active && !o.isCounter;
+    final counterAwaitingReply =
+        o.isCounter && o.status == OfferStatus.active;
+    final statusKey =
+        countered ? 'req.counter.countered_pill' : _offerStatusKey(o.status);
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -318,8 +398,21 @@ class _MyOfferCard extends StatelessWidget {
                 ),
               ),
               StatusPill(
-                label: context.tr(_offerStatusKey(o.status)),
-                color: active ? AppColors.primary : AppColors.textSecondary,
+                key: o.isCounter
+                    ? ValueKey<String>('offer-counter-received-${o.id}')
+                    : countered
+                        ? ValueKey<String>('offer-countered-${o.id}')
+                        : null,
+                label: context.tr(
+                  o.isCounter ? 'req.counter.received_pill' : statusKey,
+                ),
+                color: o.isCounter
+                    ? AppColors.accent
+                    : active
+                        ? AppColors.primary
+                        : countered
+                            ? AppColors.warning
+                            : AppColors.textSecondary,
               ),
             ],
           ),
@@ -330,6 +423,14 @@ class _MyOfferCard extends StatelessWidget {
               MoneyText(o.unitPrice),
             ],
           ),
+          if (o.isCounter)
+            Text(
+              context.tr('req.counter.buyer_price'),
+              style: const TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: 12,
+              ),
+            ),
           if (o.moq != null) Text('${context.tr('req.offer.moq')}: ${o.moq}'),
           if (o.leadTimeDays != null)
             Text(
@@ -344,6 +445,30 @@ class _MyOfferCard extends StatelessWidget {
               onPressed: busy ? null : onWithdraw,
               icon: const Icon(Icons.undo_rounded, size: 18),
               label: Text(context.tr('req.offer.withdraw')),
+            ),
+          ],
+          if (counterAwaitingReply) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    key: ValueKey<String>('offer-counter-accept-${o.id}'),
+                    onPressed: busy ? null : onAcceptCounter,
+                    icon: const Icon(Icons.check_rounded, size: 18),
+                    label: Text(context.tr('req.counter.accept')),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: ValueKey<String>('offer-counter-reject-${o.id}'),
+                    onPressed: busy ? null : onRejectCounter,
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                    label: Text(context.tr('req.counter.reject')),
+                  ),
+                ),
+              ],
             ),
           ],
         ],

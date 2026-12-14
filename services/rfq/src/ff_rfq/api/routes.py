@@ -15,6 +15,7 @@ from ff_rfq.domain.enums import DealStatus, ListingKind, OfferStatus, RequestSta
 from ff_rfq.domain.errors import Unauthenticated
 from ff_rfq.reviews import ReviewService
 from ff_rfq.schemas import (
+    CounterOfferCreate,
     OfferCreate,
     PaymentStatusCallback,
     ReplyCreate,
@@ -140,6 +141,11 @@ async def reject_offer(offer_id: str, user: User, s: Svc) -> dict[str, Any]:
 @router.post("/offers/{offer_id}/withdraw")
 async def withdraw_offer(offer_id: str, user: User, s: Svc) -> dict[str, Any]:
     return await s.withdraw_offer(user, offer_id)
+
+
+@router.post("/offers/{offer_id}/counter", status_code=201)
+async def counter_offer(offer_id: str, body: CounterOfferCreate, user: User, s: Svc) -> dict[str, Any]:
+    return await s.counter_offer(user, offer_id, body)
 
 
 @router.get("/deals")

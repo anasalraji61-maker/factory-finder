@@ -88,13 +88,40 @@ class RfqRepository {
     return Offer.fromJson(Map<String, dynamic>.from(json as Map));
   }
 
-  /// Supplier withdraws their offer (POST /v1/offers/{id}/withdraw).
+  /// Supplier withdraws their offer (POST /v1/offers/{id}/withdraw); the buyer
+  /// withdraws their own counter offer through the same endpoint.
   Future<Offer> withdrawOffer(Offer offer) async {
     if (_api.isMock) {
       await mockDelay(300);
       return _mock.withdrawOffer(offer.id);
     }
     final json = await _api.post('/v1/offers/${offer.id}/withdraw');
+    return Offer.fromJson(Map<String, dynamic>.from(json as Map));
+  }
+
+  /// Buyer counter-offers an active seller offer (POST /v1/offers/{id}/counter).
+  /// The returned offer is the new active counter (`parentOfferId` set); the
+  /// seller's original offer is rejected by the server.
+  Future<Offer> counterOffer(Offer offer, OfferDraft draft) async {
+    if (_api.isMock) {
+      await mockDelay(350);
+      return _mock.counterOffer(offer.id, draft);
+    }
+    final json = await _api.post(
+      '/v1/offers/${offer.id}/counter',
+      body: draft.toCounterJson(),
+    );
+    return Offer.fromJson(Map<String, dynamic>.from(json as Map));
+  }
+
+  /// Rejects an offer: the buyer rejects a seller offer, the supplier rejects
+  /// the buyer's counter offer (POST /v1/offers/{id}/reject).
+  Future<Offer> rejectOffer(Offer offer) async {
+    if (_api.isMock) {
+      await mockDelay(300);
+      return _mock.rejectOffer(offer.id);
+    }
+    final json = await _api.post('/v1/offers/${offer.id}/reject');
     return Offer.fromJson(Map<String, dynamic>.from(json as Map));
   }
 

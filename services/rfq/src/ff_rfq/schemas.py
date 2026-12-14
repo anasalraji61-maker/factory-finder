@@ -107,6 +107,26 @@ class OfferCreate(BaseModel):
         return _clean(v, True)
 
 
+class CounterOfferCreate(BaseModel):
+    """Body of POST /v1/offers/{id}/counter (the buyer answers a seller offer).
+
+    The supplier identity (owner, supplier_ref, supplier_name) is inherited from the offer being countered,
+    so it is deliberately absent from the body."""
+
+    model_config = ConfigDict(extra="forbid")
+    price: Money = Field(description="Per unit")
+    moq: int | None = Field(default=None, ge=0, le=1_000_000_000)
+    lead_time_days: int | None = Field(default=None, ge=0, le=1000)
+    incoterm: Incoterm | None = None
+    valid_until: datetime | None = None
+    notes: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("notes", mode="before")
+    @classmethod
+    def _notes(cls, v: object) -> object:
+        return _clean(v, True)
+
+
 Stars = Annotated[int, Field(ge=1, le=5, strict=True)]
 
 

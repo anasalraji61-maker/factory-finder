@@ -19,6 +19,16 @@ the buyer accepts one and a Deal with platform commission is created.
 
 Offer identity: owner = `X-User-Id`; `supplier_ref` = gateway-verified `X-Supplier-Id` (else null, `supplier_verified=false`). A `supplier_ref` in the request body is ignored; `supplier_name` is a display label only.
 
+## Counter offers
+`POST /v1/offers/{id}/counter` (buyer only, `X-User-Id` must be the request owner; 403 otherwise) answers an active
+seller offer with a new **active** offer: it inherits the supplier identity (`supplier_user_id`, `supplier_ref`,
+`supplier_name`), carries `parent_offer_id`, and the original offer becomes `rejected` (the `counter` transition).
+409 `invalid_offer_transition` when the parent is not active / expired, 409 `counter_not_supported` when the parent is
+itself a counter (no counter-of-counter). The seller then `accept`s the counter (-> Deal with commission, buyer_id =
+request owner) or `reject`s it, and the buyer may `withdraw` it; all three flip the actor rule relative to a plain
+offer. `GET /v1/requests/{id}/offers` returns counters to both parties as usual (the supplier keeps seeing them as
+their own). Column `offers.parent_offer_id` (migration `0008`); body schema `CounterOfferCreate`.
+
 
 ## Verified-deal reviews
 Only the buyer of a deal in `paid | in_fulfilment | completed` may review it, once per deal (409 `review_already_exists`; deleting does not free the slot).

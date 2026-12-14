@@ -10,6 +10,7 @@ from ff_rfq.domain.errors import InvalidTransition
 # action -> (allowed source statuses, target status)
 REQUEST_ACTIONS: dict[str, tuple[frozenset[R], R]] = {
     "receive_offer": (frozenset({R.OPEN, R.NEGOTIATING}), R.NEGOTIATING),
+    "counter": (frozenset({R.OPEN, R.NEGOTIATING}), R.NEGOTIATING),  # buyer counter-offers an active offer
     "release": (frozenset({R.NEGOTIATING}), R.OPEN),  # last active offer gone
     "award": (frozenset({R.OPEN, R.NEGOTIATING}), R.AWARDED),
     "close": (frozenset({R.OPEN, R.NEGOTIATING}), R.CLOSED),
@@ -19,6 +20,8 @@ OFFER_ACTIONS: dict[str, tuple[frozenset[O], O]] = {
     "withdraw": (frozenset({O.ACTIVE}), O.WITHDRAWN),
     "reject": (frozenset({O.ACTIVE}), O.REJECTED),
     "accept": (frozenset({O.ACTIVE}), O.ACCEPTED),
+    # Buyer counters an active seller offer: that original offer is declined (the counter offer is a new ACTIVE row).
+    "counter": (frozenset({O.ACTIVE}), O.REJECTED),
     "expire": (frozenset({O.ACTIVE}), O.EXPIRED),
 }
 
