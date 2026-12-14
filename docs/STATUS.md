@@ -1,12 +1,35 @@
-# Status snapshot - 2026-10-16
+# Status snapshot - 2026-12-14
 
 A current snapshot, rewritten in place (not a log). History lives in git, `docs/DECISIONS.md` and `docs/decisions/*`.
 
 **Phase position:** Phases 0-3 are done on mock adapters; Phase 4 (real data) is blocked on owner input; Phases 5-6 are built as off-by-default skeletons. See `docs/ROADMAP.md`.
 
-## ملخص اليوم (16 أكتوبر 2026)
+## ملخص 14 ديسمبر 2026
 
-**ما أُنجز اليوم**
+**ما أُنجز**
+- **CI الموبايل**: كان أحمر على `main` بسبب `assistant_entry_test` (كان يفترض نصاً إنجليزياً والتطبيق افتراضياً عربي)؛ ثُبّتت اللغة داخل الاختبار وتم دفع الإصلاح إلى `main` مباشرة.
+- **RFQ — عروض مضادة (counter offers)** كاملة: `POST /v1/offers/{id}/counter` + `Offer.parent_offer_id` في العقد، خدمة RFQ مع فعل حالة `counter` ووراثة هوية المورّد، هجرة `0008`، نافذة عرض مضاد لدى المشتري، وقبول/رفض العرض المضاد لدى المورّد، مع 13 اختبار pytest و12 اختبار Dart.
+- **ربط الشحنة بالصفقة**: `deal_id` اختياري في `ShipmentCreate`/`Shipment` وفلتر `GET /v1/shipments?deal_id`، هجرة tracking `0005`، وبطاقة تتبّع على شاشة الصفقة (حالة/آخر حدث/ETA/تحديث) للطرفين بدل زر ينقلك خارجها.
+- **الإشعارات الفورية (FCM)**: `firebase_core` + `firebase_messaging` اختياريان، مصدر FCM حقيقي يرجع بأمان إلى `NoopPushTokenSource` عند غياب الإعداد، طلب إذن يبدأه المستخدم (لا طلب تلقائي)، وتوجيه النقر إلى `/alerts` و`/chat/:id` و`/logistics/tracking/:id`، وإضافة `POST_NOTIFICATIONS` و`minSdk 23` إلى مولّد مجلدات المنصات.
+- **بناء قابل للتشغيل**: مجلدات `android/` و`ios/` أصبحت مُلتزمة (مولّدة بـFlutter 3.50.3 ومُصحّحة: اسم عربي، صلاحيات، صلاحية إشعارات، Info.plist) وأصبح البناء المحلي ممكنًا دون `flutter create`.
+- **الإعلان ← الحاسبة بضغطة**: زر "احسب الكلفة" في صفحة الإعلان أصبح له مفتاح ثابت واختبار واجهة يغطّي التنقّل والتعبئة المسبقة مع الاحتفاظ بوجهة المشتري.
+
+**تحقق**
+- Python محليًا وعلى CI: `services/rfq` **197** اختبارًا و`services/tracking` **438** اختبارًا (منها اختبارات الهجرة ومطابقتها للنماذج) — خضر، و`ruff` نظيف.
+- CI على GitHub: `backend` و`e2e` و`mobile` (analyze + test + debug APK) خضر بعد إصلاحين (static FirebaseMessaging streams، وترتيب استيراد في اختبار RFQ، وتجاوز RenderFlex في نافذة العرض المضاد).
+- **قيود بيئة التطوير**: سياسة Windows Application Control تحجب `dartaotruntime.exe`، لذلك `flutter analyze/test` لا يعملان على هذه الآلة ويُشغَّلان على CI؛ وbash (MSYS) محجوب أيضاً، لذا تُنفَّذ سكربتات المنصات عبر نسخة Python مطابقة.
+
+**مطلوب منك (إضافات اليوم)**
+- [ ] `google-services.json` + حساب خدمة FCM على الخادم؛ بدونهما يبقى الدفع `Noop` ولا تصل إشعارات حقيقية.
+- [ ] تجربة APK على جهاز حقيقي (لم يُشغَّل التطبيق على جهاز بعد) و`make compose-e2e`.
+- [ ] keystore وأسرار الإصدار الأربعة ثم `mobile-release` لتوقيع AAB.
+- [ ] روابط سياسة الخصوصية وحذف الحساب قبل رفع المتجر.
+
+---
+
+## ملخص 16 أكتوبر 2026 (سابق)
+
+**ما أُنجز يومها**
 - **البوابة `/v1/home`**: مهلة لكل قسم (per-section timeout) ووضع متدهور (`degraded`): إن تأخر قسم أو سقط يُعاد الباقي مع تحذير بدل الانتظار؛ وتوحيد أخطاء 4xx غير المغلّفة إلى صيغة `{error:{code,message}}`. هذا يُغلق ملاحظات الـfuzz (`docs/fixes/fuzz-findings.md`).
 - **اللوجستيات (أمان)**: حدود صارمة على الأعداد العشرية والكميات والأوزان (منع DoS بقيم مثل `1e999999`) في `POST /v1/quotes/landed-cost` و`/v1/fx/convert`، وحد أرقام في الإشعارات (`docs/fixes/security-review-2026-10-l.md`).
 - **الإدارة**: إجراء "حل" (resolve) لأحداث/مراجعات الدفع في لوحة المشرف.
@@ -76,7 +99,7 @@ gateway :8000, sourcing, logistics, geo, trust, rfq, messaging, tracking, notifi
 
 **Admin console** (`apps/admin`, served by the gateway when `FF_GATEWAY_SERVE_ADMIN=true`): supplier claims, moderation, demand drafts, payment events (with a resolve action), verification documents (incl. private file viewing), forwarders, feed moderation.
 
-**Mobile app** (Flutter, ar default + en, RTL) features: onboarding, discover/search with facets, listing and supplier pages, trust v2 and verification badge, landed-cost calculator (with awarded forwarder quote), FX, carriers, requests/offers, deals and payment invoices, deal reviews, chat (REST + WebSocket, attachments, block/mute), tracking and shipment alerts, assistant cards, watchlist/alerts/saved searches/compare, feed (posts, follow), freight (requests, quotes, comparison), my products (publish, images, bulk import), analytics, supplier claim and verification, notification prefs, settings (default currency, dark theme, Arabic digits, accessibility), onboarding intro, privacy (export/delete account), offline cache and persistence. 32 test files incl. widget smoke tests.
+**Mobile app** (Flutter, ar default + en, RTL) features: onboarding, discover/search with facets, listing and supplier pages, one-tap listing → landed-cost calculator, trust v2 and verification badge, landed-cost calculator (with awarded forwarder quote), FX, carriers, requests/offers (buyer **and** seller, incl. counter offers and a counter accept/reject flow), deals and payment invoices, deal reviews, deal → shipment tracking card (status/latest event/ETA), chat (REST + WebSocket, attachments, block/mute), tracking and shipment alerts, assistant cards, watchlist/alerts/saved searches/compare, feed (posts, follow), freight (requests, quotes, comparison), my products (publish, images, bulk import), analytics, supplier claim and verification, notification prefs (incl. user-triggered FCM permission + tap routing), settings (default currency, dark theme, Arabic digits, accessibility), onboarding intro, privacy (export/delete account), offline cache and persistence. 40+ test files incl. widget smoke tests.
 
 **Data:** 165 listings / 83 suppliers (mock), 25 carriers, duty and freight tables are approximations.
 
@@ -90,7 +113,8 @@ gateway :8000, sourcing, logistics, geo, trust, rfq, messaging, tracking, notifi
 | Load | `make load-test` 2026-10-16: 2219 req, 0 5xx/4xx, but the p95 gate FAILED on search (2037 ms) and assistant (3268 ms); see open perf item below and `docs/PERFORMANCE.md`. |
 | End to end | `scripts/e2e.py` 35 steps through the gateway (local processes); extended e2e passes. `make compose-e2e` has never been run in a real Docker environment. |
 | PostgreSQL 16 | Verified 2026-10-15 (`docs/fixes/postgres-verification-2026-10.md`): all 11 Alembic services upgrade/downgrade/`alembic check` clean; every suite re-run on real PG paths (FOR UPDATE, advisory locks, JSONB); one real bug found and fixed (notifications `mark_alerts_read`). Gateway has no Alembic (create_all only). Not verified: multi-replica concurrency, connection pool, `pg_dump` restore, `FF_ENV=production` + TLS URLs, compose `pg` profile. |
-| Flutter app | Never compiled locally (no SDK here). Mobile CI is now green (analyze + 1100+ tests) and builds a debug APK. `android/` and `ios/` platform folders are not committed (`flutter create .` needed); no real-device run yet. |
+| Flutter app | Mobile CI is green (analyze + 1200+ tests) and builds a debug APK / iOS simulator app. `android/` and `ios/` platform folders are now committed (generated with Flutter 3.50.3, patched by `tool/ci_prepare_platforms.sh`), so a local build no longer needs `flutter create`. Not done: a real-device run, signed release, and a live backend smoke from a phone. |
+| Push (FCM) | Code path complete and opt-in: `firebase_core`/`firebase_messaging` added, real token source with a safe Noop fallback, user-triggered permission, foreground/tap routing, `/v1/devices` registration on login. Unverified end-to-end: needs `google-services.json` + a server service account (no real FCM credentials). |
 | Docker images / compose | `docker compose config` validated only; images never built here. |
 | Real providers | Alibaba, freight rates, tracking, TronGrid, FCM/SMTP: skeletons, off by default, wire shapes UNVERIFIED. |
 | Supply chain | `docs/fixes/supply-chain-review-2026-10.md`: no secrets in tree, pip-audit clean after raising floors, Docker hardening, workflow permissions. `.github/dependabot.yml` (weekly: actions, pip per service, docker, pub); `make audit` runs pip-audit per module (non-fatal, skipped if not installed). Actions are not yet SHA-pinned (`docs/requests/infra-pin-actions.md`). |
@@ -115,7 +139,7 @@ Also: `logistics-accuracy-review-2026-10.md`, `media-review-2026-10.md`, `paymen
 
 ### Needs owner input
 - Licensed supplier data account (Alibaba Open Platform or licensed provider) and a freight-rate provider; until then everything is mock (Phase 4).
-- Run `make compose-e2e` and a real-device APK test on your machine; commit/generate `android/` and `ios/` (mobile P0).
+- Run `make compose-e2e` and a real-device APK test on your machine (the platform folders are committed now, so `flutter build apk --debug` works without `flutter create`).
 - Production secrets and `FF_ENV=production`, TLS reverse proxy, Postgres URL options (`docs/OWNER_GUIDE.ar.md`, `docs/DEPLOY.md`).
 - Product decisions: admin identity (single shared `X-Admin-Token`, no SSO/per-admin tokens); register enumeration (409 `account_exists`); USDT/USD booking policy and reconciliation of unmatched transfers; whether PDFs are accepted for verification; supplier-to-user resolution beyond claims.
 - Legal drafts: `docs/legal/` (`PRIVACY_POLICY.md`, `TERMS_OF_SERVICE.md`, `data-safety-answers.md`) are the current set and SUPERSEDE the older `docs/PRIVACY_POLICY.draft.md` and `docs/TERMS.draft.md` (kept for reference only). Need a lawyer.
@@ -131,7 +155,7 @@ Also: `logistics-accuracy-review-2026-10.md`, `media-review-2026-10.md`, `paymen
 
 ### Engineering backlog
 - Performance (open, from the load test): search p95 2037 ms at 30 concurrent workers and assistant p95 3268 ms (cold first query 1.1-4.7 s). Profile sourcing ranking, trust enrichment and gateway serialisation; the assistant inherits search cost. Re-run `make load-test` alone after changes.
-- Mobile top-10 gaps: `docs/MOBILE_GAPS.md` (1 seller side of RFQ, 2 runnable build, 3 real push, 4 live backend validation, 5 listing to landed cost in one tap, 6 deal to shipment, 7 payment UX, 8 assistant/feed discoverability, 9 export save/share and in-app legal links, 10 PDF verification uploads).
+- Mobile gaps: `docs/MOBILE_GAPS.md` (updated 2026-12-14 — seller side of RFQ, one-tap listing → landed cost, deal → shipment and the runnable build are now implemented; remaining: real FCM credentials, a device run, live-backend validation, payment UX, export/share + legal links, PDF verification uploads).
 - Logistics: low open items from review l (sourcing identity-header guard is a path allow-list; freight attachment URL host spellings).
 - Gateway: bcrypt 72-byte truncation (pre-hash + version marker); require `iss`/`aud` after one refresh TTL; uvicorn flags `--no-server-header --timeout-keep-alive 5` (`docs/requests/gateway-uvicorn-flags.md`); WS ticket store in-process unless Redis.
 - Per-process state to move to Redis/DB before more than one replica: rate limits (gateway, messaging), assistant quota, sourcing caches.

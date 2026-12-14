@@ -64,6 +64,12 @@ dependencies:
   cached_network_image: ^3.3.1
   shimmer: ^3.0.0
   google_fonts: ^6.2.1
+  shared_preferences: ^2.2.3
+  flutter_secure_storage: ^9.2.2
+  image_picker: ^1.0.8
+  # Opt-in push (docs/FIREBASE_SETUP.md); the app runs without a Firebase config.
+  firebase_core: ^5.2.0
+  firebase_messaging: ^17.1.0
 dev_dependencies:
   flutter_test: {sdk: flutter}
   flutter_lints: ^4.0.0
