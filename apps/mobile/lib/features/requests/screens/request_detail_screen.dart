@@ -657,10 +657,14 @@ class _CounterDialogState extends State<_CounterDialog> {
               const SizedBox(height: AppSpacing.xs),
               Row(
                 children: [
-                  Text(
-                    '${context.tr('req.counter.original_price')}: ',
-                    style: const TextStyle(color: AppColors.textSecondary),
+                  Flexible(
+                    child: Text(
+                      '${context.tr('req.counter.original_price')}: ',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: AppColors.textSecondary),
+                    ),
                   ),
+                  const SizedBox(width: AppSpacing.xs),
                   MoneyText(widget.offer.unitPrice),
                 ],
               ),

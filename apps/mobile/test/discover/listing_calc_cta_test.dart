@@ -1,4 +1,5 @@
 import 'package:factory_finder/features/discover/data/mock_catalog.dart';
+import 'package:factory_finder/features/logistics/data/quote_request.dart';
 import 'package:factory_finder/features/logistics/screens/calculator_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,10 +27,13 @@ void main() {
     await settle(tester);
 
     expect(find.byType(CalculatorScreen), findsOneWidget);
+    // The calculator's banner echoes the prefill model's own title, so the
+    // assertion follows the implementation instead of guessing a locale.
+    final expectedTitle = ListingPrefill.fromListing(listing).title;
     expect(
       find.descendant(
         of: find.byType(CalculatorScreen),
-        matching: find.textContaining(listing.displayTitle('ar')),
+        matching: find.textContaining(expectedTitle),
       ),
       findsOneWidget,
       reason: 'the calculator should show the prefilled-from-listing banner',
