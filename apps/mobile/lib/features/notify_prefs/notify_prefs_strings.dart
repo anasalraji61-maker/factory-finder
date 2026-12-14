@@ -51,4 +51,12 @@ const Map<String, (String, String)> _pairs = {
   'notifyprefs.saved': ('تم حفظ الإعدادات', 'Settings saved'),
   'notifyprefs.save_failed': ('تعذر حفظ الإعدادات', 'Could not save settings'),
   'notifyprefs.login_required': ('سجّل الدخول لإدارة الإشعارات', 'Sign in to manage notifications'),
+  // Push opt-in (user-triggered only; never prompted at startup).
+  'notifyprefs.push_enable': ('تفعيل الإشعارات الفورية', 'Enable push notifications'),
+  'notifyprefs.push_enable_hint': ('لن تظهر أي مطالبة إلا بعد ضغطك على الزر.', 'Nothing is prompted until you tap the button.'),
+  'notifyprefs.push_enable_ok': ('تم تفعيل الإشعارات الفورية', 'Push notifications enabled'),
+  'notifyprefs.push_retry': ('إعادة المحاولة', 'Try again'),
+  'notifyprefs.push_denied_hint': ('إن لم تظهر المطالبة، اسمح بالإشعارات لهذا التطبيق من إعدادات النظام.', 'If no prompt appears, allow notifications for this app in system settings.'),
+  'notifyprefs.push_enabled': ('الإشعارات الفورية مفعّلة على هذا الجهاز.', 'Push notifications are enabled on this device.'),
+  'notifyprefs.push_unavailable': ('الإشعارات الفورية غير متاحة في هذا الإصدار.', 'Push notifications are not available in this build.'),
 };

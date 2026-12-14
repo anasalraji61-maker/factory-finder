@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:factory_finder/core/api/api_client.dart';
+import 'package:factory_finder/features/notify_prefs/firebase_push_token_source.dart';
 import 'package:factory_finder/features/notify_prefs/notify_prefs_models.dart';
 import 'package:factory_finder/features/notify_prefs/push_registration.dart';
+import 'package:factory_finder/features/notify_prefs/push_routes.dart';
 import 'package:factory_finder/features/watchlist/data/watch_models.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -271,5 +273,218 @@ void main() {
       await settle(tester, frames: 8);
       expect(find.byKey(const Key('np_push_denied')), findsNothing);
     });
+
+    testWidgets('enable push prompts only after the user taps, then shows granted',
+        (tester) async {
+      final src = _FakeSource(perm: PushPermission.unknown);
+      final repo = MockDeviceRepository();
+      final controller = PushRegistrationController(src, repo);
+      await pumpApp(
+        tester,
+        location: '/notification-prefs',
+        logicalSize: const Size(540, 3200),
+        overrides: [pushRegistrationProvider.overrideWithValue(controller)],
+      );
+      await settle(tester, frames: 10);
+      // Startup never asks for the OS permission.
+      expect(src.requests, 0);
+      expect(find.byKey(const Key('np_enable_push')), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const Key('np_enable_push')));
+      await tester.tap(find.byKey(const Key('np_enable_push')));
+      await settle(tester, frames: 10);
+
+      expect(src.requests, 1);
+      expect(repo.devices, isNotEmpty);
+      expect(find.byKey(const Key('np_push_enabled')), findsOneWidget);
+      await disposeApp(tester);
+    });
+
+    testWidgets('denied banner offers a re-prompt and stays when still denied',
+        (tester) async {
+      final src = _FakeSource(perm: PushPermission.denied, grantOnRequest: false);
+      final controller = PushRegistrationController(src, MockDeviceRepository());
+      await pumpApp(
+        tester,
+        location: '/notification-prefs',
+        logicalSize: const Size(540, 3200),
+        overrides: [
+          pushRegistrationProvider.overrideWithValue(controller),
+          pushPermissionProvider.overrideWith((ref) => PushPermission.denied),
+        ],
+      );
+      await settle(tester, frames: 10);
+      expect(find.byKey(const Key('np_push_denied')), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const Key('np_enable_push')));
+      await tester.tap(find.byKey(const Key('np_enable_push')));
+      await settle(tester, frames: 10);
+
+      expect(src.requests, 1);
+      expect(find.byKey(const Key('np_push_denied')), findsOneWidget);
+      await disposeApp(tester);
+    });
+  });
+
+  group('enable push (user-triggered)', () {
+    test('grant after an explicit request registers the device', () async {
+      final src = _FakeSource(perm: PushPermission.denied);
+      final repo = _Repo();
+      final c = PushRegistrationController(src, repo);
+      expect(await c.enablePush(), PushPermission.granted);
+      expect(src.requests, 1);
+      expect(repo.devices.values, ['tok_1']);
+      expect(c.isRegistered, isTrue);
+    });
+
+    test('a still-denied permission registers nothing', () async {
+      final src = _FakeSource(perm: PushPermission.unknown, grantOnRequest: false);
+      final repo = _Repo();
+      final c = PushRegistrationController(src, repo);
+      expect(await c.enablePush(), PushPermission.denied);
+      expect(src.requests, 1);
+      expect(repo.devices, isEmpty);
+      expect(c.permission, PushPermission.denied);
+    });
+
+    test('an existing grant does not re-show the OS dialog', () async {
+      final src = _FakeSource(perm: PushPermission.granted);
+      final c = PushRegistrationController(src, _Repo());
+      expect(await c.enablePush(), PushPermission.granted);
+      expect(src.requests, 0);
+      expect(c.isRegistered, isTrue);
+    });
+
+    test('onLogin (startup path) never re-prompts after a denial', () async {
+      final src = _FakeSource(perm: PushPermission.denied);
+      final c = PushRegistrationController(src, _Repo());
+      expect(await c.onLogin(prompt: true), PushPermission.denied);
+      expect(src.requests, 0);
+    });
+  });
+
+  group('push tap routing (pure mapper)', () {
+    test('safe route helpers build only internal one-segment routes', () {
+      expect(pushChatRoute('conv_1'), '/chat/conv_1');
+      expect(pushChatRoute('../settings'), isNull);
+      expect(pushChatRoute('a/b'), isNull);
+      expect(pushChatRoute(''), isNull);
+      expect(pushChatRoute(null), isNull);
+
+      expect(pushTrackingRoute('shp_1'), '/logistics/tracking/shp_1');
+      expect(pushTrackingRoute('x/../admin'), isNull);
+      expect(pushTrackingRoute('https://evil.test'), isNull);
+      expect(pushTrackingRoute(null), isNull);
+
+      expect(safePushRoute('/alerts'), '/alerts');
+      expect(safePushRoute(' /alerts '), '/alerts');
+      expect(safePushRoute('/chat/conv_1'), '/chat/conv_1');
+      expect(safePushRoute('/logistics/tracking/shp_1'), '/logistics/tracking/shp_1');
+      for (final bad in <String>[
+        '/admin',
+        '/alerts?x=1',
+        '/chat',
+        '/chat/a/b',
+        '/logistics/tracking/..',
+        'https://evil.test/x',
+        'javascript:alert(1)',
+        '',
+      ]) {
+        expect(safePushRoute(bad), isNull, reason: bad);
+      }
+      expect(safePushRoute(null), isNull);
+    });
+
+    test('alert pushes route to the inbox', () {
+      // Shape sent today by services/notifications (adapters/push.py).
+      expect(
+        pushTapRoute({'type': 'alerts', 'count': '1', 'alert_id': 'alt_1'}),
+        '/alerts',
+      );
+      expect(pushTapRoute({'alert_id': 'alt_1'}), '/alerts');
+      expect(pushTapRoute({'type': 'price_alert'}), '/alerts');
+    });
+
+    test('chat pushes route to /chat/:id', () {
+      expect(
+        pushTapRoute({'type': 'message', 'conversation_id': 'conv_1'}),
+        '/chat/conv_1',
+      );
+      expect(pushTapRoute({'chat_id': 'conv_2'}), '/chat/conv_2');
+      expect(pushTapRoute({'type': 'chat', 'id': 'conv_3'}), '/chat/conv_3');
+    });
+
+    test('shipment pushes route to /logistics/tracking/:id', () {
+      expect(
+        pushTapRoute({'type': 'shipment_status', 'shipment_id': 'shp_1'}),
+        '/logistics/tracking/shp_1',
+      );
+      expect(
+        pushTapRoute({'type': 'shipment_delayed', 'reference': 'ABCU1234567'}),
+        '/logistics/tracking/ABCU1234567',
+      );
+      // Defensive nested payload (future server shape).
+      expect(
+        pushTapRoute({
+          'payload': {'shipment_id': 'shp_2'},
+        }),
+        '/logistics/tracking/shp_2',
+      );
+    });
+
+    test('an explicit route wins only when it is an existing safe route', () {
+      expect(pushTapRoute({'route': '/alerts'}), '/alerts');
+      expect(pushTapRoute({'route': '/chat/conv_9'}), '/chat/conv_9');
+      expect(
+        pushTapRoute({'route': '/logistics/tracking/shp_9'}),
+        '/logistics/tracking/shp_9',
+      );
+      for (final bad in <String>[
+        '/admin',
+        'https://evil.test/x',
+        '/chat/a/b',
+        '/alerts?x=1',
+        '/logistics/tracking/..',
+      ]) {
+        expect(pushTapRoute({'route': bad}), isNull, reason: bad);
+      }
+    });
+
+    test('unsafe ids never build a route', () {
+      expect(
+        pushTapRoute({'type': 'message', 'conversation_id': '../settings'}),
+        isNull,
+      );
+      expect(pushTapRoute({'conversation_id': 'a/b'}), isNull);
+      expect(pushTapRoute({'shipment_id': 'x/../admin'}), isNull);
+      expect(pushTapRoute({'shipment_id': '/etc'}), isNull);
+    });
+
+    test('empty or unknown payloads stay on the current screen', () {
+      expect(pushTapRoute(null), isNull);
+      expect(pushTapRoute(const {}), isNull);
+      expect(pushTapRoute({'type': 'unrelated', 'foo': 'bar'}), isNull);
+    });
+  });
+
+  group('Firebase source without config', () {
+    test('ensureInitialized falls back to false and never throws', () async {
+      final ok = await FirebasePushTokenSource.ensureInitialized(
+        timeout: const Duration(milliseconds: 200),
+      );
+      expect(ok, isFalse);
+      expect(FirebasePushTokenSource.isAvailable, isFalse);
+    });
+
+    test('a source without Firebase degrades to no permission / no token', () async {
+      final src = FirebasePushTokenSource();
+      expect(src.platform, anyOf('android', 'ios'));
+      expect(await src.permission(), PushPermission.unknown);
+      expect(await src.requestPermission(), PushPermission.unknown);
+      expect(await src.token(), isNull);
+      await src.deleteToken();
+      expect(await src.onTokenRefresh.isEmpty, isTrue);
+    });
   });
 }
+

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:factory_finder/core/api/api_client.dart';
 import 'package:factory_finder/core/i18n/error_messages.dart';
 import 'package:factory_finder/core/i18n/tr.dart';
+import 'package:factory_finder/core/providers.dart';
 import 'package:factory_finder/core/theme/app_theme.dart';
 import 'package:factory_finder/core/widgets/widgets.dart';
 import 'package:factory_finder/features/notify_prefs/notify_prefs_models.dart';
@@ -29,6 +30,7 @@ class _NotifyPrefsScreenState extends ConsumerState<NotifyPrefsScreen> {
   String? _saveErrorText;
   bool _saved = false;
   String? _emailErrorKey;
+  bool _enablingPush = false;
 
   final TextEditingController _code = TextEditingController();
   String _baseline = '';
@@ -218,6 +220,123 @@ class _NotifyPrefsScreenState extends ConsumerState<NotifyPrefsScreen> {
     }
   }
 
+  /// User-triggered only: this is the single place the OS push permission
+  /// dialog is shown from the UI (never at startup).
+  Future<void> _enablePush() async {
+    if (_enablingPush) return;
+    setState(() => _enablingPush = true);
+    var perm = PushPermission.unknown;
+    try {
+      perm = await ref
+          .read(pushRegistrationProvider)
+          .enablePush(locale: ref.read(localeProvider).languageCode);
+    } catch (_) {
+      // Best effort: push must never break settings.
+      perm = PushPermission.unknown;
+    }
+    if (!mounted) return;
+    ref.read(pushPermissionProvider.notifier).state = perm;
+    setState(() => _enablingPush = false);
+    _snack(context.tr(
+      perm == PushPermission.granted
+          ? 'notifyprefs.push_enable_ok'
+          : perm == PushPermission.denied
+              ? 'notifyprefs.push_denied'
+              : 'notifyprefs.push_unavailable',
+    ));
+  }
+
+  /// Current push state with the user-triggered enable action. A denied banner
+  /// offers a retry (the OS shows the dialog again only after a permission
+  /// reset) plus a hint to use system settings.
+  Widget _pushCard(BuildContext context) {
+    final perm = ref.watch(pushPermissionProvider);
+    if (perm == PushPermission.granted) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+        child: AppCard(
+          key: const Key('np_push_enabled'),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.notifications_active_outlined,
+                color: AppColors.success,
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(child: Text(context.tr('notifyprefs.push_enabled'))),
+            ],
+          ),
+        ),
+      );
+    }
+    final denied = perm == PushPermission.denied;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: AppCard(
+        key: Key(denied ? 'np_push_denied' : 'np_push_enable'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  denied
+                      ? Icons.notifications_off_outlined
+                      : Icons.notifications_none,
+                  color: denied ? AppColors.danger : AppColors.primary,
+                ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        context.tr(denied
+                            ? 'notifyprefs.push_denied'
+                            : 'notifyprefs.push_enable'),
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        context.tr(denied
+                            ? 'notifyprefs.push_denied_hint'
+                            : 'notifyprefs.push_enable_hint'),
+                        style: const TextStyle(
+                          color: AppColors.textSecondary,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                key: const Key('np_enable_push'),
+                onPressed: _enablingPush ? null : _enablePush,
+                icon: _enablingPush
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.notifications_active_outlined, size: 18),
+                label: Text(context.tr(
+                  denied
+                      ? 'notifyprefs.push_retry'
+                      : 'notifyprefs.push_enable',
+                )),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _digestStatus(BuildContext context, NotifyPrefs d) {
     switch (digestEmailState(d)) {
       case DigestEmailState.none:
@@ -346,20 +465,7 @@ class _NotifyPrefsScreenState extends ConsumerState<NotifyPrefsScreen> {
           style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
         ),
         const SizedBox(height: AppSpacing.sm),
-        if (ref.watch(pushPermissionProvider) == PushPermission.denied)
-          Padding(
-            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-            child: AppCard(
-              key: const Key('np_push_denied'),
-              child: Row(
-                children: [
-                  const Icon(Icons.notifications_off_outlined, color: AppColors.danger),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(child: Text(context.tr('notifyprefs.push_denied'))),
-                ],
-              ),
-            ),
-          ),
+        _pushCard(context),
         for (final type in kAlertTypes)
           Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.sm),

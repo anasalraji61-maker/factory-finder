@@ -121,11 +121,28 @@ class PushRegistrationController {
 
   /// Call after a successful login / session restore. When [prompt] is false
   /// the OS dialog is not shown (only an existing grant registers).
-  Future<PushPermission> onLogin({String locale = 'ar', bool prompt = true}) async {
+  Future<PushPermission> onLogin({String locale = 'ar', bool prompt = true}) =>
+      _sync(locale: locale, prompt: prompt, promptWhenDenied: false);
+
+  /// User-triggered "enable notifications" (never at startup): asks the OS
+  /// again even when the permission was previously denied — the OS decides
+  /// whether the dialog can still be shown (Android 13+ only re-shows it after
+  /// the user resets the app's notification permission) — and registers the
+  /// device when the grant is (or becomes) available.
+  Future<PushPermission> enablePush({String locale = 'ar'}) =>
+      _sync(locale: locale, prompt: true, promptWhenDenied: true);
+
+  Future<PushPermission> _sync({
+    required String locale,
+    required bool prompt,
+    required bool promptWhenDenied,
+  }) async {
     final gen = ++_generation;
     try {
       var perm = await _source.permission();
-      if (perm == PushPermission.unknown && prompt) {
+      final shouldPrompt = perm == PushPermission.unknown ||
+          (promptWhenDenied && perm == PushPermission.denied);
+      if (prompt && shouldPrompt) {
         perm = await _source.requestPermission();
       }
       if (gen != _generation) return _permission;

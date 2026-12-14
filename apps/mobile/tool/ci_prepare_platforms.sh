@@ -28,6 +28,8 @@ perms = [
     # Android 13+ photo picker access; older versions use READ_EXTERNAL_STORAGE (capped at SDK 32).
     '<uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>',
     '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>',
+    # Android 13+: runtime permission required before a notification (FCM) can be shown.
+    '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
     # Camera is optional so devices without one can still install.
     '<uses-feature android:name="android.hardware.camera" android:required="false"/>',
 ]
@@ -46,6 +48,31 @@ m = re.sub(r'(<application[^>]*?android:label=")[^"]*(")', lambda x: x.group(1) 
 m = re.sub(r'\s+android:usesCleartextTraffic="[^"]*"', "", m)
 with open(main, "w", encoding="utf-8") as f:
     f.write(m)
+
+# minSdkVersion 23: flutter_secure_storage 9 requires it (docs/fixes/mobile-review-2026-10.md).
+# Handles the Kotlin DSL (`minSdk = flutter.minSdkVersion`) and the Groovy template
+# (`minSdkVersion flutter.minSdkVersion`); idempotent.
+gradle_candidates = [
+    os.path.join(root, "android/app/build.gradle.kts"),
+    os.path.join(root, "android/app/build.gradle"),
+]
+gradle_path = next((p for p in gradle_candidates if os.path.exists(p)), None)
+if gradle_path is None:
+    print("WARNING: android/app/build.gradle(.kts) not found; minSdkVersion 23 not set.", file=sys.stderr)
+else:
+    with open(gradle_path, encoding="utf-8") as f:
+        g = f.read()
+    patched = re.sub(r'minSdk\s*=\s*(?:flutter\.minSdkVersion|\d+)', 'minSdk = 23', g)
+    patched = re.sub(r'minSdkVersion\s+(?:flutter\.minSdkVersion|\d+)', 'minSdkVersion 23', patched)
+    if 'minSdk' not in patched:
+        print(
+            "WARNING: no minSdk found in android/app build.gradle(.kts); set it to 23 "
+            "(flutter_secure_storage 9 needs it).",
+            file=sys.stderr,
+        )
+    elif patched != g:
+        with open(gradle_path, "w", encoding="utf-8") as f:
+            f.write(patched)
 
 # Debug-only cleartext (local gateway at http://10.0.2.2:8000).
 dbg = os.path.join(root, "android/app/src/debug/AndroidManifest.xml")

@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:factory_finder/core/api/api_client.dart';
 import 'package:factory_finder/features/notify_prefs/notify_prefs_models.dart';
 import 'package:factory_finder/features/notify_prefs/notify_prefs_repository.dart';
+import 'package:factory_finder/features/notify_prefs/notify_prefs_strings.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 dynamic _load(String name) =>
@@ -132,4 +133,35 @@ void main() {
     expect((a.calls.last.data as Map)['timezone'], 'UTC');
     expect(saved.language, 'ar');
   });
+
+  group('push strings', () {
+    test('every push opt-in string exists in ar and en', () {
+      const keys = <String>[
+        'notifyprefs.push_denied',
+        'notifyprefs.push_denied_hint',
+        'notifyprefs.push_enable',
+        'notifyprefs.push_enable_hint',
+        'notifyprefs.push_enable_ok',
+        'notifyprefs.push_enabled',
+        'notifyprefs.push_retry',
+        'notifyprefs.push_unavailable',
+      ];
+      for (final k in keys) {
+        final ar = notifyPrefsStrings['ar']?[k];
+        final en = notifyPrefsStrings['en']?[k];
+        expect(ar, isNotNull, reason: '$k (ar)');
+        expect(en, isNotNull, reason: '$k (en)');
+        expect(ar!.trim(), isNotEmpty, reason: '$k (ar)');
+        expect(en!.trim(), isNotEmpty, reason: '$k (en)');
+      }
+    });
+
+    test('push strings are Arabic-first and not copied English', () {
+      final ar = notifyPrefsStrings['ar']!;
+      final en = notifyPrefsStrings['en']!;
+      expect(ar['notifyprefs.push_enable'], isNot(en['notifyprefs.push_enable']));
+      expect(ar['notifyprefs.push_denied'], isNot(en['notifyprefs.push_denied']));
+    });
+  });
 }
+
