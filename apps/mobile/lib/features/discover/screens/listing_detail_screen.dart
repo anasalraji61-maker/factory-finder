@@ -545,6 +545,7 @@ class _ListingBodyState extends ConsumerState<_ListingBody> {
               SizedBox(
                 width: double.infinity,
                 child: PrimaryButton(
+                  key: const ValueKey<String>('listing-calc-cost'),
                   label: context.tr('listing.calc_cost'),
                   icon: Icons.calculate_outlined,
                   onPressed: () {
