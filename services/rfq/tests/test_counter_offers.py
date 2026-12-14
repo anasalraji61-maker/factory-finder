@@ -176,7 +176,6 @@ def test_counter_offer_state_machine_actions():
 def test_contract_exposes_the_counter_endpoint(client):
     """The contract (not just the implementation) carries the additive counter surface."""
     import yaml
-
     from test_contract_nullable import CONTRACTS
 
     spec = yaml.safe_load((CONTRACTS / "openapi" / "rfq.yaml").read_text())

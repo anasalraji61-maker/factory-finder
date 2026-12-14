@@ -34,14 +34,14 @@ class PushMessagingBridge {
     _started = true;
     try {
       final messaging = FirebaseMessaging.instance;
-      _subscriptions.add(messaging.onMessage.listen((_) {
+      _subscriptions.add(FirebaseMessaging.onMessage.listen((_) {
         try {
           onForegroundMessage?.call();
         } catch (_) {
           // Foreground refresh must never throw into the stream.
         }
       }));
-      _subscriptions.add(messaging.onMessageOpenedApp.listen(_handleTap));
+      _subscriptions.add(FirebaseMessaging.onMessageOpenedApp.listen(_handleTap));
       final initial = await messaging.getInitialMessage();
       if (initial != null) _handleTap(initial);
     } catch (_) {
