@@ -133,6 +133,8 @@ class Shipment(BaseModel):
     reference_type: ReferenceType
     carrier: CarrierRef | None = None
     label: str | None = None
+    # Optional link back to the rfq deal this shipment was created from (opaque to this service).
+    deal_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_.:@+\-]{1,64}$")
     status: ShipmentStatus = ShipmentStatus.BOOKED
     eta: UtcDatetime | None = None
     origin: Location | None = None

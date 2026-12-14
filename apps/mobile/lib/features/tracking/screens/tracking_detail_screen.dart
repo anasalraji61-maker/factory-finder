@@ -227,6 +227,13 @@ class _Header extends StatelessWidget {
             '${s.carrier == null ? '' : ' · ${s.carrier}'}',
             style: theme.textTheme.bodySmall?.copyWith(color: AppColors.textSecondary),
           ),
+          if (s.dealId != null)
+            Text(
+              context.tr('tracking.deal_linked'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(color: AppColors.primary),
+            ),
           const SizedBox(height: AppSpacing.lg),
           Row(
             children: [

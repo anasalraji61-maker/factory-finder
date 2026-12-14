@@ -3,6 +3,12 @@
 Track shipments by container (ISO 6346), bill of lading, air waybill (mod-7) or vessel IMO.
 Normalized statuses (booked ... delivered), bilingual event timeline, progress %, per-user ownership.
 
+- Deal link (additive): a shipment may carry an optional `deal_id` (rfq deal) on create; it is returned on
+  `GET /v1/shipments/{id}` and on the list, and `GET /v1/shipments?deal_id=` narrows the caller's shipments to one
+  deal. One shipment per deal per owner (`409 duplicate_deal_shipment`); the lookup is always owner-scoped, so a
+  user can never read or reuse another user's deal link. Column + lookup index: migration `0005` (backfilled from
+  the stored aggregate).
+
 - Run: `uvicorn ff_tracking.main:app --port 8107`; tests: `../../.venv/bin/python -m pytest -q`
 - Contract: `contracts/openapi/tracking.yaml`. Auth: `X-User-Id` (missing -> 401); `X-Internal-Token` checked only if `FF_INTERNAL_TOKEN` is set.
 - Providers (`adapters/`): `mock` (default, deterministic timeline that progresses with time) and a licensed-provider stub. No scraping of carrier sites.

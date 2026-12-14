@@ -93,3 +93,61 @@ def test_qa_input_bounds():
         assert c.get("/v1/shipments?page=99999999999999999999", headers=h).status_code == 422
         assert c.get("/v1/shipments", headers={"X-User-Id": "u" * 129}).status_code == 401
         assert c.get("/v1/shipments/" + "a" * 65, headers=h).status_code == 422
+
+
+DEAL = "deal_a8011169d3ad4111b7b26b0f3e1782c2"
+
+
+def test_deal_id_is_persisted_returned_and_filterable(client):
+    r = client.post("/v1/shipments", json={**BODY, "deal_id": DEAL}, headers=H)
+    assert r.status_code == 201
+    sh = r.json()
+    assert sh["deal_id"] == DEAL
+    got = client.get(f"/v1/shipments/{sh['id']}", headers=H).json()
+    assert got["deal_id"] == DEAL
+    page = client.get(f"/v1/shipments?deal_id={DEAL}", headers=H).json()
+    assert page["total"] == 1 and page["items"][0]["id"] == sh["id"]
+    assert client.get(f"/v1/shipments?deal_id={DEAL}", headers=H).json()["items"][0]["deal_id"] == DEAL
+    assert client.get("/v1/shipments?deal_id=deal_other", headers=H).json()["total"] == 0
+    # without a link the field is simply null (additive contract)
+    plain = client.post("/v1/shipments", json={"reference": "MSCU6639870", "reference_type": "container"},
+                        headers=H).json()
+    assert plain["deal_id"] is None
+    assert client.get("/v1/shipments?status=booked", headers=H).status_code == 200  # filter still works
+
+
+def test_deal_id_is_unique_per_owner(client):
+    sid = client.post("/v1/shipments", json={**BODY, "deal_id": DEAL}, headers=H).json()["id"]
+    # same deal, a different reference -> 409 with the existing shipment id for the client to reuse
+    r = client.post("/v1/shipments", json={"reference": "176-12345675", "reference_type": "awb", "deal_id": DEAL},
+                    headers=H)
+    assert r.status_code == 409
+    err = r.json()["error"]
+    assert err["code"] == "duplicate_deal_shipment" and err["details"]["shipment_id"] == sid
+    # identical reference keeps the existing duplicate rule
+    dup = client.post("/v1/shipments", json={**BODY, "deal_id": DEAL}, headers=H)
+    assert dup.status_code == 409 and dup.json()["error"]["code"] == "duplicate_shipment"
+
+
+def test_deal_id_ownership_is_scoped(client):
+    other = {"X-User-Id": "usr_b"}
+    sid = client.post("/v1/shipments", json={**BODY, "deal_id": DEAL}, headers=H).json()["id"]
+    # the other user can never read this shipment, not even through the deal filter
+    assert client.get(f"/v1/shipments/{sid}", headers=other).status_code == 404
+    assert client.get(f"/v1/shipments?deal_id={DEAL}", headers=other).json()["total"] == 0
+    # the same deal may be tracked independently by the other party: ownership stays per user
+    other_id = client.post("/v1/shipments", json={**BODY, "deal_id": DEAL}, headers=other).json()["id"]
+    assert client.get(f"/v1/shipments?deal_id={DEAL}", headers=H).json()["items"][0]["id"] == sid
+    assert client.get(f"/v1/shipments?deal_id={DEAL}", headers=other).json()["items"][0]["id"] == other_id
+
+
+def test_deal_id_input_validation(client):
+    too_long = {"X-User-Id": "usr_c"}
+    assert client.post("/v1/shipments", json={**BODY, "deal_id": "d" * 65}, headers=too_long).status_code == 422
+    assert client.post("/v1/shipments", json={**BODY, "deal_id": "bad deal id"}, headers=too_long).status_code == 422
+    assert client.get("/v1/shipments?deal_id=" + "d" * 65, headers=too_long).status_code == 422
+    assert client.get("/v1/shipments?deal_id=bad%20deal", headers=too_long).status_code == 422
+    # 64 chars is the accepted maximum
+    r = client.post("/v1/shipments", json={**BODY, "deal_id": "d" * 64}, headers=too_long)
+    assert r.status_code == 201 and r.json()["deal_id"] == "d" * 64
+

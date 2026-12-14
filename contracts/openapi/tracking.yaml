@@ -88,6 +88,7 @@ paths:
       parameters:
         - {$ref: "#/components/parameters/UserId"}
         - {name: status, in: query, schema: {$ref: "#/components/schemas/ShipmentStatus"}}
+        - {name: deal_id, in: query, schema: {type: string, maxLength: 64, pattern: '^[A-Za-z0-9_.:@+\-]+$'}, description: Only shipments linked to this deal (always scoped to the caller's own shipments)}
         - {name: page, in: query, schema: {type: integer, minimum: 1, maximum: 100000, default: 1}}
         - {name: page_size, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
       responses:
@@ -305,6 +306,7 @@ components:
         reference_type: {$ref: "#/components/schemas/ReferenceType"}
         carrier: {type: string, description: Optional carrier code or name; detected from the reference when omitted}
         label: {type: string}
+        deal_id: {type: string, maxLength: 64, pattern: '^[A-Za-z0-9_.:@+\-]+$', description: "Optional deal this shipment was created from (e.g. deal_...); one shipment per deal per owner"}
     Carrier:
       type: object
       required: [name]
@@ -564,6 +566,7 @@ components:
         mode: {type: string, enum: [sea, air]}
         carrier: {oneOf: [{$ref: "#/components/schemas/Carrier"}, {type: "null"}]}
         label: {type: [string, "null"]}
+        deal_id: {type: [string, "null"], description: "Deal this shipment is linked to, when created from a deal"}
         status: {$ref: "#/components/schemas/ShipmentStatus"}
         progress_percent: {type: integer, minimum: 0, maximum: 100}
         eta: {type: [string, "null"], format: date-time}

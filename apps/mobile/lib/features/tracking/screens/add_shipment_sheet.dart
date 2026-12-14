@@ -12,10 +12,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Bottom sheet: pick reference type, enter number (validated client-side), submit.
 class AddShipmentSheet extends ConsumerStatefulWidget {
-  const AddShipmentSheet({super.key, this.initialReference});
+  const AddShipmentSheet({super.key, this.initialReference, this.dealId});
 
   /// Reference to pre-fill (e.g. from a deal); the type is guessed from it.
   final String? initialReference;
+
+  /// Deal to link the new shipment to (`deal_id`), when opened from a deal.
+  final String? dealId;
 
   @override
   ConsumerState<AddShipmentSheet> createState() => _AddShipmentSheetState();
@@ -134,7 +137,7 @@ class _AddShipmentSheetState extends ConsumerState<AddShipmentSheet> {
     try {
       final shipment = await ref
           .read(trackingRepositoryProvider)
-          .add(_ref.text, _type, carrier: _carrier.text);
+          .add(_ref.text, _type, carrier: _carrier.text, dealId: widget.dealId);
       if (!mounted) return;
       Navigator.of(context).pop(shipment);
     } catch (e) {

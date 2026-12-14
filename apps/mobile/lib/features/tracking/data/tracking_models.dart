@@ -224,6 +224,7 @@ class Shipment {
     this.delayed = false,
     this.delayHours,
     this.warning,
+    this.dealId,
   });
 
   final String id;
@@ -251,6 +252,9 @@ class Shipment {
 
   /// Degraded-data notice, e.g. `provider_unavailable:rate_limited`.
   final String? warning;
+
+  /// Optional rfq deal this shipment was created from (contract `deal_id`).
+  final String? dealId;
 
   double get progressValue {
     var p = progress;
@@ -313,6 +317,9 @@ class Shipment {
       warning: j['warning'] is String && (j['warning'] as String).isNotEmpty
           ? j['warning'] as String
           : null,
+      dealId: j['deal_id'] is String && (j['deal_id'] as String).isNotEmpty
+          ? j['deal_id'] as String
+          : null,
     );
   }
 
@@ -337,6 +344,7 @@ class Shipment {
         'delayed': delayed,
         if (delayHours != null) 'delay_hours': delayHours,
         if (warning != null) 'warning': warning,
+        if (dealId != null) 'deal_id': dealId,
       };
 }
 

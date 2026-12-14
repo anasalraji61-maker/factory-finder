@@ -59,20 +59,28 @@ class ShipmentService:
         self.min_interval = timedelta(seconds=min_interval_seconds)
 
     async def create(self, owner_id: str, reference: str, reference_type: ReferenceType,
-                     carrier: str | None, label: str | None) -> Shipment:
+                     carrier: str | None, label: str | None, deal_id: str | None = None) -> Shipment:
         v = validate_reference(reference_type, reference)
         if not v.valid:
             raise InvalidReference(f"Invalid {reference_type.value} reference", details={
                 "reference": reference, "reason": v.reason})
+        deal_id = deal_id.strip() if deal_id else None
         if await self.repo.find_by_reference(owner_id, reference_type.value, v.normalized):
             raise Conflict("This reference is already tracked", code="duplicate_shipment")
+        if deal_id:
+            # One shipment per deal per owner. The lookup is owner-scoped, so another user's
+            # deal link is never exposed or taken over (ownership rules: only the owner sees it).
+            existing_deal = await self.repo.find_by_deal(owner_id, deal_id)
+            if existing_deal is not None:
+                raise Conflict("This deal already has a tracked shipment", code="duplicate_deal_shipment",
+                               details={"shipment_id": existing_deal.id})
         if await self.repo.count_for_owner(owner_id) >= self.max_per_user:
             raise Conflict("Too many tracked shipments; delete one first", code="shipment_limit_reached",
                            details={"max": self.max_per_user})
         now = self.clock()
         sh = Shipment(id=f"shp_{uuid.uuid4().hex}", owner_id=owner_id, reference=v.normalized,
                       reference_type=reference_type, carrier=detect_carrier(reference_type, v.prefix, carrier),
-                      label=label, created_at=now, updated_at=now)
+                      label=label, deal_id=deal_id or None, created_at=now, updated_at=now)
         await self._fetch(sh, now, anchor=now)
         try:
             await self.repo.save(sh, create=True)
@@ -161,5 +169,6 @@ class ShipmentService:
         await self.get(owner_id, shipment_id)
         await self.repo.delete(shipment_id)
 
-    async def list(self, owner_id: str, status: str | None, page: int, page_size: int):
-        return await self.repo.list(owner_id, status=status, page=page, page_size=page_size)
+    async def list(self, owner_id: str, status: str | None, page: int, page_size: int,
+                   deal_id: str | None = None):
+        return await self.repo.list(owner_id, status=status, page=page, page_size=page_size, deal_id=deal_id)

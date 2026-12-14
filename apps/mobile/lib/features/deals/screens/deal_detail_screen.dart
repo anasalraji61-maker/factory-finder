@@ -7,6 +7,7 @@ import 'package:factory_finder/core/widgets/widgets.dart';
 import 'package:factory_finder/features/deals/deals_models.dart';
 import 'package:factory_finder/features/deals/deals_repository.dart';
 import 'package:factory_finder/features/deals/widgets/deal_lifecycle_section.dart';
+import 'package:factory_finder/features/deals/widgets/deal_shipment_card.dart';
 import 'package:factory_finder/features/deals/widgets/deal_track_button.dart';
 import 'package:factory_finder/features/requests/data/rfq_repository.dart';
 import 'package:flutter/material.dart';
@@ -86,8 +87,10 @@ class DealDetailScreen extends ConsumerWidget {
                   ],
                 ),
               ),
-              if (role.isBuyer && dealHasShipment(deal)) ...[
+              if (role != DealRole.none && dealHasShipment(deal)) ...[
                 const SizedBox(height: AppSpacing.lg),
+                DealShipmentCard(dealId: deal.id),
+                const SizedBox(height: AppSpacing.sm),
                 DealTrackButton(deal: deal),
               ],
               if (role != DealRole.none) ...[

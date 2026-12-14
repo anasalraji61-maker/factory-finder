@@ -4,9 +4,11 @@ import 'package:factory_finder/features/tracking/data/tracking_models.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 abstract class TrackingRepository {
-  Future<List<Shipment>> shipments();
+  /// The caller's shipments; [dealId] narrows to the shipments linked to one deal
+  /// (always owner-scoped server-side).
+  Future<List<Shipment>> shipments({String? dealId});
   Future<Shipment> shipment(String id);
-  Future<Shipment> add(String reference, ReferenceType type, {String? carrier});
+  Future<Shipment> add(String reference, ReferenceType type, {String? carrier, String? dealId});
   Future<Shipment> refresh(String id);
 
   /// Stops tracking (DELETE). A shipment that is already gone is not an error.
@@ -27,8 +29,10 @@ class LiveTrackingRepository implements TrackingRepository {
       Shipment.fromJson(Map<String, dynamic>.from(data as Map));
 
   @override
-  Future<List<Shipment>> shipments() async {
-    final data = await _api.get('/v1/shipments');
+  Future<List<Shipment>> shipments({String? dealId}) async {
+    final data = await _api.get('/v1/shipments', query: {
+      if (dealId != null && dealId.isNotEmpty) 'deal_id': dealId,
+    });
     final raw = data is Map ? (data['items'] ?? const []) : data;
     if (raw is! List) return [];
     return [
@@ -41,11 +45,13 @@ class LiveTrackingRepository implements TrackingRepository {
   Future<Shipment> shipment(String id) async => _one(await _api.get('/v1/shipments/$id'));
 
   @override
-  Future<Shipment> add(String reference, ReferenceType type, {String? carrier}) async =>
+  Future<Shipment> add(String reference, ReferenceType type,
+          {String? carrier, String? dealId}) async =>
       _one(await _api.post('/v1/shipments', body: {
         'reference': normalizeReference(reference),
         'reference_type': type.wire,
         if (carrier != null && carrier.trim().isNotEmpty) 'carrier': carrier.trim(),
+        if (dealId != null && dealId.isNotEmpty) 'deal_id': dealId,
       }));
 
   @override
@@ -133,6 +139,7 @@ Shipment _buildMockShipment({
   String destination = 'بغداد، العراق',
   int hoursPerStep = 36,
   int etaDaysFromNow = 14,
+  String? dealId,
 }) {
   final n = done.clamp(1, journey.length);
   final events = <TrackingEvent>[
@@ -160,8 +167,31 @@ Shipment _buildMockShipment({
     progress: (n - 1) / (journey.length - 1) * 0.95 + (n == journey.length ? 0.05 : 0),
     events: events,
     updatedAt: now,
+    dealId: dealId,
   );
 }
+
+/// Copy of [s] linked to [dealId] (mock only: links an already tracked reference to a deal).
+Shipment _linkedToDeal(Shipment s, String dealId) => Shipment(
+      id: s.id,
+      reference: s.reference,
+      referenceType: s.referenceType,
+      carrier: s.carrier,
+      status: s.status,
+      origin: s.origin,
+      destination: s.destination,
+      vesselName: s.vesselName,
+      eta: s.eta,
+      progress: s.progress,
+      events: s.events,
+      updatedAt: s.updatedAt,
+      milestones: s.milestones,
+      initialEta: s.initialEta,
+      delayed: s.delayed,
+      delayHours: s.delayHours,
+      warning: s.warning,
+      dealId: dealId,
+    );
 
 class MockTrackingRepository implements TrackingRepository {
   MockTrackingRepository({DateTime Function()? clock}) : _clock = clock ?? DateTime.now {
@@ -214,8 +244,10 @@ class MockTrackingRepository implements TrackingRepository {
   int _seq = 5;
 
   @override
-  Future<List<Shipment>> shipments() async {
-    final list = _items.values.toList()
+  Future<List<Shipment>> shipments({String? dealId}) async {
+    final list = _items.values
+        .where((s) => dealId == null || dealId.isEmpty || s.dealId == dealId)
+        .toList()
       ..sort((a, b) => (b.updatedAt ?? DateTime(1970)).compareTo(a.updatedAt ?? DateTime(1970)));
     return list;
   }
@@ -230,14 +262,24 @@ class MockTrackingRepository implements TrackingRepository {
   }
 
   @override
-  Future<Shipment> add(String reference, ReferenceType type, {String? carrier}) async {
+  Future<Shipment> add(String reference, ReferenceType type,
+      {String? carrier, String? dealId}) async {
     final key = validateReference(type, reference);
     if (key != null) {
       throw ApiException(status: 422, code: 'invalid_reference', message: key);
     }
     final ref = normalizeReference(reference);
+    final linked = dealId != null && dealId.isNotEmpty ? dealId : null;
     for (final s in _items.values) {
-      if (s.reference == ref && s.referenceType == type) return s;
+      if (s.reference == ref && s.referenceType == type) {
+        // Re-opening the deal from an already tracked reference links it to the deal.
+        if (linked != null && s.dealId != linked) {
+          final updated = _linkedToDeal(s, linked);
+          _items[s.id] = updated;
+          return updated;
+        }
+        return s;
+      }
     }
     final id = 'shp_${(++_seq).toString().padLeft(3, '0')}';
     final journey = type == ReferenceType.awb ? _airJourney : _seaJourney;
@@ -252,6 +294,7 @@ class MockTrackingRepository implements TrackingRepository {
       now: _clock(),
       carrier: carrier,
       vessel: type == ReferenceType.awb ? null : 'MV Mock Voyager',
+      dealId: linked,
     );
     _items[id] = s;
     _done[id] = done;
@@ -347,6 +390,12 @@ class MockTrackingRepository implements TrackingRepository {
         ...s.events,
       ],
       updatedAt: now,
+      milestones: s.milestones,
+      initialEta: s.initialEta,
+      delayed: s.delayed,
+      delayHours: s.delayHours,
+      warning: s.warning,
+      dealId: s.dealId,
     );
     _items[id] = updated;
     _done[id] = done + 1;

@@ -49,6 +49,7 @@ class ShipmentRow(Base):
     __table_args__ = (
         UniqueConstraint("owner_id", "reference_type", "reference"),
         Index("ix_shipments_owner_created", "owner_id", "created_at"),  # newest-first list per owner
+        Index("ix_shipments_owner_deal", "owner_id", "deal_id"),  # deal -> shipment lookup (per owner)
         Index("ix_shipments_refresh", "refresh_marker", "created_at"),  # refresh job: oldest-due first
     )
 
@@ -56,6 +57,8 @@ class ShipmentRow(Base):
     owner_id: Mapped[str] = mapped_column(String(64), index=True)
     reference_type: Mapped[str] = mapped_column(String(16))
     reference: Mapped[str] = mapped_column(String(64))
+    # optional rfq deal this shipment belongs to; denormalised from ``data`` for lookup / filtering
+    deal_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     status: Mapped[str] = mapped_column(String(24), index=True)
     created_at: Mapped[object] = mapped_column(DateTime(timezone=True))
     data: Mapped[str] = mapped_column(Text)
@@ -135,6 +138,14 @@ class ShipmentRepository:
                 ShipmentRow.reference == reference))).scalar_one_or_none()
             return Shipment.model_validate_json(row.data) if row else None
 
+    async def find_by_deal(self, owner_id: str, deal_id: str) -> Shipment | None:
+        """The caller's shipment linked to ``deal_id`` (owner-scoped: another user's link is never returned)."""
+        async with self._sessions() as s:
+            row = (await s.execute(select(ShipmentRow).where(
+                ShipmentRow.owner_id == owner_id, ShipmentRow.deal_id == deal_id)
+                .order_by(ShipmentRow.created_at))).scalars().first()
+            return Shipment.model_validate_json(row.data) if row else None
+
     async def get(self, shipment_id: str) -> Shipment | None:
         async with self._sessions() as s:
             row = await s.get(ShipmentRow, shipment_id)
@@ -158,8 +169,9 @@ class ShipmentRepository:
                 if not create:
                     return False
                 row = ShipmentRow(id=sh.id, owner_id=sh.owner_id, reference_type=sh.reference_type.value,
-                                  reference=sh.reference, created_at=sh.created_at)
+                                  reference=sh.reference, deal_id=sh.deal_id, created_at=sh.created_at)
                 s.add(row)
+            row.deal_id = sh.deal_id
             row.status = sh.status.value
             row.refresh_marker = refresh_marker_for(sh)
             row.data = sh.model_dump_json()
@@ -190,10 +202,13 @@ class ShipmentRepository:
                 await s.delete(row)
             await s.commit()
 
-    async def list(self, owner_id: str, *, status: str | None, page: int, page_size: int) -> tuple[list[Shipment], int]:
-        cond = [ShipmentRow.owner_id == owner_id]
+    async def list(self, owner_id: str, *, status: str | None, page: int, page_size: int,
+                   deal_id: str | None = None) -> tuple[list[Shipment], int]:
+        cond = [ShipmentRow.owner_id == owner_id]  # owner-scoped: another user's shipments are never listed
         if status:
             cond.append(ShipmentRow.status == status)
+        if deal_id:
+            cond.append(ShipmentRow.deal_id == deal_id)
         async with self._sessions() as s:
             total = (await s.execute(select(func.count()).select_from(ShipmentRow).where(*cond))).scalar_one()
             rows = (await s.execute(select(ShipmentRow).where(*cond).order_by(

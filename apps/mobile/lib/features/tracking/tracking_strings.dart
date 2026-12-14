@@ -86,4 +86,5 @@ const Map<String, (String, String)> _pairs = {
   'tracking.delivered_on': ('تاريخ التسليم', 'Delivered on'),
   'tracking.eta_label': ('الوصول المتوقع (تقديري)', 'ETA (estimate)'),
   'tracking.event_time_hint': ('الأوقات بتوقيت جهازك', 'Times are in your device time'),
+  'tracking.deal_linked': ('مرتبطة بصفقة', 'Linked to a deal'),
 };

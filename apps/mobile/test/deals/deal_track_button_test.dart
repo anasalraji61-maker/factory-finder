@@ -2,7 +2,9 @@ import 'package:factory_finder/core/models/models.dart';
 import 'package:factory_finder/features/deals/deals_models.dart';
 import 'package:factory_finder/features/deals/deals_repository.dart';
 import 'package:factory_finder/features/deals/widgets/deal_track_button.dart';
+import 'package:factory_finder/features/deals/widgets/deal_shipment_card.dart';
 import 'package:factory_finder/features/requests/data/rfq_models.dart';
+import 'package:factory_finder/features/tracking/data/tracking_models.dart';
 import 'package:factory_finder/features/tracking/data/tracking_repository.dart';
 import 'package:factory_finder/features/tracking/screens/add_shipment_sheet.dart';
 import 'package:flutter/material.dart';
@@ -27,6 +29,30 @@ class _EventsRepo extends MockDealsRepository {
       );
 }
 
+/// Tracking repo that records `deal_id` usage and can return a linked shipment.
+class _RecordingTracking extends MockTrackingRepository {
+  _RecordingTracking({this.linked, this.dealId});
+
+  final Shipment? linked;
+  final String? dealId;
+  final List<String?> addDealIds = [];
+
+  @override
+  Future<List<Shipment>> shipments({String? dealId}) async {
+    if (linked != null && dealId != null && dealId == (this.dealId ?? 'deal_1')) {
+      return [linked!];
+    }
+    return dealId == null ? super.shipments() : const [];
+  }
+
+  @override
+  Future<Shipment> add(String reference, ReferenceType type,
+      {String? carrier, String? dealId}) async {
+    addDealIds.add(dealId);
+    return super.add(reference, type, carrier: carrier, dealId: dealId);
+  }
+}
+
 Deal _deal({String status = kDealInFulfilment}) => Deal(
       id: 'deal_1',
       requestId: 'req_1',
@@ -37,7 +63,22 @@ Deal _deal({String status = kDealInFulfilment}) => Deal(
       createdAt: DateTime.utc(2026, 10, 14),
     );
 
-Future<void> _pump(WidgetTester tester, DealsRepository repo) async {
+Shipment _linkedShipment() => Shipment.fromJson({
+      'id': 'shp_linked',
+      'reference': 'CSQU3054383',
+      'reference_type': 'container',
+      'status': 'in_transit',
+      'deal_id': 'deal_1',
+      'events': [
+        {'status': 'in_transit', 'description': 'Vessel under way', 'timestamp': '2026-10-11T03:00:00Z'},
+      ],
+    });
+
+Future<void> _pump(
+  WidgetTester tester,
+  DealsRepository repo, {
+  TrackingRepository? tracking,
+}) async {
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 2.0;
   addTearDown(tester.view.resetPhysicalSize);
@@ -45,7 +86,16 @@ Future<void> _pump(WidgetTester tester, DealsRepository repo) async {
   final router = GoRouter(routes: [
     GoRoute(
       path: '/',
-      builder: (_, __) => Scaffold(body: DealTrackButton(deal: _deal())),
+      builder: (_, __) => Scaffold(
+        body: SingleChildScrollView(
+          child: Column(
+            children: [
+              DealTrackButton(deal: _deal()),
+              DealShipmentCard(dealId: 'deal_1'),
+            ],
+          ),
+        ),
+      ),
     ),
     GoRoute(
       path: '/logistics/tracking/:id',
@@ -56,7 +106,8 @@ Future<void> _pump(WidgetTester tester, DealsRepository repo) async {
     ProviderScope(
       overrides: [
         dealsRepositoryProvider.overrideWithValue(repo),
-        trackingRepositoryProvider.overrideWithValue(MockTrackingRepository()),
+        trackingRepositoryProvider
+            .overrideWithValue(tracking ?? MockTrackingRepository()),
       ],
       child: MaterialApp.router(routerConfig: router),
     ),
@@ -105,6 +156,18 @@ void main() {
       await _unmount(tester);
     });
 
+    testWidgets('a shipment already linked to the deal wins over the reference', (tester) async {
+      await _pump(
+        tester,
+        _EventsRepo(const {'tracking_reference': 'MSKU1234565'}),
+        tracking: _RecordingTracking(linked: _linkedShipment()),
+      );
+      await tester.tap(find.byKey(const Key('deal_track_shipment')));
+      await settle(tester, frames: 4);
+      expect(find.text('detail:shp_linked'), findsOneWidget);
+      await _unmount(tester);
+    });
+
     testWidgets('untracked reference opens the add form prefilled', (tester) async {
       await _pump(tester, _EventsRepo(const {'tracking_reference': 'CSQU3054383'}));
       await tester.tap(find.byKey(const Key('deal_track_shipment')));
@@ -122,6 +185,20 @@ void main() {
       await settle(tester, frames: 4);
       expect(find.byType(AddShipmentSheet), findsOneWidget);
       expect(find.widgetWithText(TextField, 'CSQU3054383'), findsNothing);
+      await _unmount(tester);
+    });
+
+    testWidgets('creating a shipment from a deal passes deal_id', (tester) async {
+      final tracking = _RecordingTracking();
+      await _pump(tester, _EventsRepo(const {}), tracking: tracking);
+      await tester.tap(find.byKey(const Key('deal_track_shipment')));
+      await settle(tester, frames: 4);
+      await tester.enterText(find.byType(TextField).first, 'CSQU3054383');
+      await settle(tester, frames: 2);
+      await tester.tap(find.widgetWithText(FilledButton, 'Start tracking'));
+      await settle(tester, frames: 5);
+      expect(tracking.addDealIds, ['deal_1']);
+      expect(find.textContaining('detail:shp_'), findsOneWidget);
       await _unmount(tester);
     });
   });

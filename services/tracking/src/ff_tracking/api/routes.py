@@ -28,8 +28,10 @@ class ShipmentCreate(BaseModel):
     reference_type: ReferenceType
     carrier: str | None = Field(default=None, max_length=80)
     label: str | None = Field(default=None, max_length=120)
+    deal_id: str | None = Field(default=None, max_length=64, pattern=r"^[A-Za-z0-9_.:@+\-]+$",
+                                description="Optional rfq deal this shipment was created from")
 
-    @field_validator("carrier", "label", mode="before")
+    @field_validator("carrier", "label", "deal_id", mode="before")
     @classmethod
     def _no_control_chars(cls, v: object) -> object:
         return strip_control(v) if isinstance(v, str) else v
@@ -61,15 +63,17 @@ def present(sh: Shipment) -> dict[str, Any]:
 
 @router.post("/shipments", status_code=201)
 async def create_shipment(body: ShipmentCreate, user: User, svc: Svc) -> dict[str, Any]:
-    return present(await svc.create(user, body.reference, body.reference_type, body.carrier, body.label))
+    return present(await svc.create(user, body.reference, body.reference_type, body.carrier, body.label,
+                                    body.deal_id))
 
 
 @router.get("/shipments")
 async def list_shipments(
     user: User, svc: Svc, status: ShipmentStatus | None = None,
+    deal_id: Annotated[str | None, Query(max_length=64, pattern=r"^[A-Za-z0-9_.:@+\-]+$")] = None,
     page: Annotated[int, Query(ge=1, le=100_000)] = 1, page_size: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> dict[str, Any]:
-    items, total = await svc.list(user, status.value if status else None, page, page_size)
+    items, total = await svc.list(user, status.value if status else None, page, page_size, deal_id)
     return {"items": [present(s) for s in items], "total": total, "page": page, "page_size": page_size}
 
 

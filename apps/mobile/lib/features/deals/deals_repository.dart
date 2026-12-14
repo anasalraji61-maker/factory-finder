@@ -3,6 +3,8 @@ import 'package:factory_finder/core/api/auth.dart' show kMockUserId;
 import 'package:factory_finder/core/models/models.dart' show PageResult;
 import 'package:factory_finder/features/deals/deals_models.dart';
 import 'package:factory_finder/features/requests/data/rfq_models.dart';
+import 'package:factory_finder/features/tracking/data/tracking_models.dart';
+import 'package:factory_finder/features/tracking/data/tracking_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 abstract class DealsRepository {
@@ -311,3 +313,12 @@ final requestDealProvider =
 final dealDetailProvider = FutureProvider.autoDispose.family<Deal, String>(
   (ref, dealId) => ref.watch(dealsRepositoryProvider).get(dealId),
 );
+
+/// The shipment linked to a deal (`deal_id`) for the signed-in user, or null
+/// when none is tracked yet. Always owner-scoped by the tracking service.
+final dealShipmentProvider =
+    FutureProvider.autoDispose.family<Shipment?, String>((ref, dealId) async {
+  final items =
+      await ref.watch(trackingRepositoryProvider).shipments(dealId: dealId);
+  return items.isEmpty ? null : items.first;
+});

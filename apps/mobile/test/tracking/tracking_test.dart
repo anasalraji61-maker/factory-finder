@@ -1,3 +1,8 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:factory_finder/core/api/api_client.dart';
 import 'package:factory_finder/features/tracking/data/reference_validators.dart';
 import 'package:factory_finder/features/tracking/data/tracking_models.dart';
 import 'package:factory_finder/features/tracking/data/tracking_repository.dart';
@@ -79,4 +84,93 @@ void main() {
     final done = await repo.refresh('shp_004');
     expect(done.events.length, (await repo.shipment('shp_004')).events.length);
   });
+
+  group('deal link', () {
+    test('deal_id parses, round-trips and is absent-safe', () {
+      final base = {
+        'id': 'shp_d',
+        'reference': 'CSQU3054383',
+        'reference_type': 'container',
+        'status': 'in_transit',
+      };
+      expect(Shipment.fromJson({...base, 'deal_id': 'deal_a1'}).dealId, 'deal_a1');
+      expect(Shipment.fromJson({...base, 'deal_id': null}).dealId, isNull);
+      expect(Shipment.fromJson(base).dealId, isNull);
+      expect(Shipment.fromJson({...base, 'deal_id': 'deal_a1'}).toJson()['deal_id'],
+          'deal_a1');
+      expect(Shipment.fromJson(base).toJson().containsKey('deal_id'), isFalse);
+    });
+
+    test('add(dealId:) links; list filters by deal; refresh keeps the link', () async {
+      final repo = MockTrackingRepository(clock: () => DateTime(2026, 10, 13, 12));
+      final s = await repo.add('CSQU3054383', ReferenceType.container, dealId: 'deal_a1');
+      expect(s.dealId, 'deal_a1');
+      expect((await repo.shipments(dealId: 'deal_a1')).map((x) => x.id), [s.id]);
+      expect(await repo.shipments(dealId: 'deal_other'), isEmpty);
+      await repo.refresh(s.id);
+      expect((await repo.shipment(s.id)).dealId, 'deal_a1');
+      // re-adding a tracked reference links it to the deal (deal button after tracking)
+      final plain = await repo.add('MSCU6639870', ReferenceType.container);
+      expect(plain.dealId, isNull);
+      final linked =
+          await repo.add('MSCU6639870', ReferenceType.container, dealId: 'deal_b2');
+      expect(linked.id, plain.id);
+      expect(linked.dealId, 'deal_b2');
+      expect((await repo.shipments(dealId: 'deal_b2')).single.id, plain.id);
+    });
+
+    test('live repo sends deal_id on create and as a list filter', () async {
+      final adapter = _CapturingAdapter((o) {
+        if (o.method == 'POST') {
+          return _json({
+            'id': 'shp_live',
+            'reference': 'CSQU3054383',
+            'reference_type': 'container',
+            'status': 'booked',
+            'deal_id': 'deal_a1',
+          });
+        }
+        return _json({'items': <Object>[], 'total': 0});
+      });
+      final dio = Dio(BaseOptions(baseUrl: 'http://fake'))
+        ..httpClientAdapter = adapter;
+      final repo =
+          LiveTrackingRepository(ApiClient(baseUrl: 'http://fake', isMock: false, dio: dio));
+      final s = await repo.add('CSQU3054383', ReferenceType.container, dealId: 'deal_a1');
+      expect(adapter.calls.last.data, containsPair('deal_id', 'deal_a1'));
+      expect(s.dealId, 'deal_a1');
+      await repo.shipments(dealId: 'deal_a1');
+      expect(adapter.calls.last.queryParameters['deal_id'], 'deal_a1');
+      await repo.shipments();
+      expect(adapter.calls.last.queryParameters.containsKey('deal_id'), isFalse);
+    });
+  });
 }
+
+class _CapturingAdapter implements HttpClientAdapter {
+  _CapturingAdapter(this.handler);
+
+  final ResponseBody Function(RequestOptions o) handler;
+  final List<RequestOptions> calls = [];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    calls.add(options);
+    return handler(options);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+ResponseBody _json(Object body, [int status = 200]) => ResponseBody.fromString(
+      jsonEncode(body),
+      status,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );

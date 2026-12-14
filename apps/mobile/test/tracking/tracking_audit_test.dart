@@ -23,11 +23,12 @@ class FakeTrackingRepository implements TrackingRepository {
   final List<String> deleted = [];
 
   @override
-  Future<Shipment> add(String reference, ReferenceType type, {String? carrier}) async {
+  Future<Shipment> add(String reference, ReferenceType type,
+      {String? carrier, String? dealId}) async {
     adds++;
     final e = addError;
     if (e != null) throw e;
-    return Shipment(id: 'shp_new', reference: reference, referenceType: type);
+    return Shipment(id: 'shp_new', reference: reference, referenceType: type, dealId: dealId);
   }
 
   @override
@@ -50,7 +51,7 @@ class FakeTrackingRepository implements TrackingRepository {
       Shipment(id: id, reference: 'X', referenceType: ReferenceType.container);
 
   @override
-  Future<List<Shipment>> shipments() async => const [];
+  Future<List<Shipment>> shipments({String? dealId}) async => const [];
 
   @override
   Future<ReferenceCheck> validate(ReferenceType type, String reference) async =>

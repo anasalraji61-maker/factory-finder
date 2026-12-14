@@ -10,6 +10,8 @@ import 'package:factory_finder/features/deals/deals_repository.dart';
 import 'package:factory_finder/features/deals/screens/deals_list_screen.dart';
 import 'package:factory_finder/features/deals/widgets/deal_lifecycle_section.dart';
 import 'package:factory_finder/features/requests/data/rfq_models.dart';
+import 'package:factory_finder/features/tracking/data/tracking_models.dart';
+import 'package:factory_finder/features/tracking/data/tracking_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -141,6 +143,20 @@ void main() {
       final paid = d.copyWith(status: kDealPaid);
       expect(dealActionsFor(paid, supplier).startFulfilment, isTrue);
       expect(dealActionsFor(paid, buyer).any, isFalse);
+    });
+  });
+
+  group('deal shipment link', () {
+    test('dealShipmentProvider resolves the linked shipment per deal', () async {
+      final tracking = MockTrackingRepository();
+      final linked =
+          await tracking.add('CSQU3054383', ReferenceType.container, dealId: 'deal_1');
+      final container = ProviderContainer(
+        overrides: [trackingRepositoryProvider.overrideWithValue(tracking)],
+      );
+      addTearDown(container.dispose);
+      expect((await container.read(dealShipmentProvider('deal_1').future))?.id, linked.id);
+      expect(await container.read(dealShipmentProvider('deal_2').future), isNull);
     });
   });
 

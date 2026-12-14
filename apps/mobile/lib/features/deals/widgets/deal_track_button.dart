@@ -36,11 +36,22 @@ class _DealTrackButtonState extends ConsumerState<DealTrackButton> {
   Future<void> _open(String? reference) async {
     if (_busy) return;
     setState(() => _busy = true);
+    final repo = ref.read(trackingRepositoryProvider);
     try {
+      // A shipment already linked to this deal wins over the free-form reference.
+      try {
+        final linked = await repo.shipments(dealId: widget.deal.id);
+        if (linked.isNotEmpty) {
+          if (mounted) context.push('/logistics/tracking/${linked.first.id}');
+          return;
+        }
+      } catch (_) {
+        // Fall through: the add form reports its own errors.
+      }
       if (reference != null) {
         final wanted = normalizeReference(reference);
         try {
-          final all = await ref.read(trackingRepositoryProvider).shipments();
+          final all = await repo.shipments();
           for (final s in all) {
             if (s.reference == wanted) {
               if (mounted) context.push('/logistics/tracking/${s.id}');
@@ -56,10 +67,14 @@ class _DealTrackButtonState extends ConsumerState<DealTrackButton> {
         context: context,
         isScrollControlled: true,
         showDragHandle: true,
-        builder: (_) => AddShipmentSheet(initialReference: reference),
+        builder: (_) => AddShipmentSheet(
+          initialReference: reference,
+          dealId: widget.deal.id,
+        ),
       );
       if (added != null && mounted) {
         ref.invalidate(shipmentsProvider);
+        ref.invalidate(dealShipmentProvider(widget.deal.id));
         context.push('/logistics/tracking/${added.id}');
       }
     } finally {
