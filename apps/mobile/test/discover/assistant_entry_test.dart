@@ -1,3 +1,4 @@
+import 'package:factory_finder/core/providers.dart';
 import 'package:factory_finder/features/assistant/screens/assistant_screen.dart';
 import 'package:factory_finder/features/discover/widgets/assistant_entry_card.dart';
 import 'package:flutter/material.dart';
@@ -16,7 +17,14 @@ void main() {
   });
 
   testWidgets('Discover shows the assistant card and opens it prefilled', (tester) async {
-    await pumpApp(tester, location: '/discover', logicalSize: const Size(540, 2400));
+    // Pin the locale: the app defaults to Arabic, so the chip prefill and the
+    // English assertion must agree on the language under test.
+    await pumpApp(
+      tester,
+      location: '/discover',
+      logicalSize: const Size(540, 2400),
+      overrides: [localeProvider.overrideWith((ref) => const Locale('en'))],
+    );
     expect(find.byKey(const ValueKey<String>('assistant-entry')), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('feed-entry-card')), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('feed-entry')), findsOneWidget);
